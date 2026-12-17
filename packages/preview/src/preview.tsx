@@ -12,7 +12,7 @@ import {
   Upload,
   X,
 } from "lucide-react"
-import { createContext, type ReactNode, use, useState } from "react"
+import { createContext, type ReactNode, use, useId, useState } from "react"
 import {
   Act,
   channelName,
@@ -171,10 +171,12 @@ function rows(fields: NonNullable<DiscordEmbed["fields"]>, max: number) {
   return out
 }
 
-const stamp = (d: Date) => `${d.toLocaleDateString("en-US", { timeZone: "UTC" })} ${formatTime(d, "t")}`
+const stamp = (d: Date, timeZone?: string) =>
+  `${d.toLocaleDateString("en-US", { timeZone })} ${formatTime(d, "t", timeZone)}`
 
 function Embed({ embed: e }: { embed: DiscordEmbed }) {
-  const footer = [e.footer?.text, e.timestamp && stamp(new Date(e.timestamp))].filter(Boolean).join(" • ")
+  const { timeZone } = usePreview()
+  const footer = [e.footer?.text, e.timestamp && stamp(new Date(e.timestamp), timeZone)].filter(Boolean).join(" • ")
   return (
     <div
       className={`flex gap-4 rounded-[4px] border border-l-4 border-(--dc-border) border-l-(--dc-bar) bg-(--dc-embed) pt-0.5 pr-4 pb-4 pl-3 text-sm leading-[1.125rem] text-(--dc-header) ${MAX} ${e.image ? "w-full" : "w-fit"}`}
@@ -284,21 +286,36 @@ function Button({ c }: { c: DiscordComponent }) {
   return <span className={className}>{body}</span>
 }
 
+type Field = { id: string; labelledBy: string; describedBy?: string; required?: boolean }
+
 function Box({
   children,
   muted,
   tall,
   onClick,
+  field,
+  open,
 }: {
   children: ReactNode
   muted?: boolean
   tall?: boolean
   onClick?: () => void
+  field?: Field
+  open?: boolean
 }) {
   const className = `dc-box flex w-full max-w-[min(100%,400px)] justify-between gap-2 rounded-lg text-base border border-(--dc-select-border) bg-(--dc-select) pr-2 pl-3 font-medium ${tall ? "min-h-20 py-2" : "h-10 items-center"} ${muted ? "text-(--dc-muted)" : "text-(--dc-header)"}`
   if (onClick)
     return (
-      <button type="button" onClick={onClick} className={`${className} cursor-pointer text-left`}>
+      <button
+        type="button"
+        id={field?.id}
+        onClick={onClick}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-labelledby={field && `${field.labelledBy} ${field.id}`}
+        aria-describedby={field?.describedBy}
+        className={`${className} cursor-pointer text-left`}
+      >
         {children}
       </button>
     )
@@ -331,7 +348,7 @@ const selected = (c: DiscordComponent) => [
   ...(c.default_values ?? []).map((d) => d.id),
 ]
 
-function Select({ c }: { c: DiscordComponent }) {
+function Select({ c, field: label }: { c: DiscordComponent; field?: Field }) {
   const { world } = usePreview()
   const { onSelect, reply } = use(Act)
   const form = use(Form)
@@ -365,7 +382,7 @@ function Select({ c }: { c: DiscordComponent }) {
   }
   const live = !c.disabled && (field || (onSelect && reply))
   const box = (
-    <Box muted={!values.length} onClick={live ? toggle : undefined}>
+    <Box muted={!values.length} onClick={live ? toggle : undefined} field={label} open={open}>
       <span className="flex min-w-0 items-center gap-1.5 truncate">
         {values.length
           ? values.map((v, i) => <span key={i}>{names.get(v) ?? v}</span>)
@@ -379,11 +396,17 @@ function Select({ c }: { c: DiscordComponent }) {
     <div className={`relative w-full ${field ? "" : "max-w-[min(100%,400px)]"}`}>
       {box}
       {open && (
-        <div className="absolute inset-x-0 top-full z-10 mt-1 grid max-h-60 overflow-y-auto rounded-[4px] border border-(--dc-border) bg-(--dc-embed) p-1 shadow-lg">
+        <div
+          role="listbox"
+          aria-multiselectable={multi}
+          className="absolute inset-x-0 top-full z-10 mt-1 grid max-h-60 overflow-y-auto rounded-[4px] border border-(--dc-border) bg-(--dc-embed) p-1 shadow-lg"
+        >
           {list.map((o) => (
             <button
               key={o.value}
               type="button"
+              role="option"
+              aria-selected={values.includes(o.value)}
               onClick={() => pick(o.value)}
               className="flex cursor-pointer items-center justify-between gap-2 rounded-[4px] px-2 py-1.5 text-left text-(--dc-header) hover:bg-(--dc-chip)"
             >
@@ -421,27 +444,39 @@ function Toggle({ on, children }: { on?: () => void; children: ReactNode }) {
   )
 }
 
-function TextInput({ c }: { c: DiscordComponent }) {
+const LABEL = "text-xs font-bold text-(--dc-header) uppercase"
+
+function TextInput({ c, field }: { c: DiscordComponent; field?: Field }) {
   const form = use(Form)
+  const own = useId()
   const id = c.custom_id
-  const label = c.label && <div className="text-xs font-bold text-(--dc-header) uppercase">{c.label}</div>
-  if (!form || !id)
+  const inputId = field?.id ?? own
+  if (!form || !id) {
     return (
       <div className="grid gap-2">
-        {label}
+        {c.label && <div className={LABEL}>{c.label}</div>}
         <Box muted={!c.value} tall={c.style === 2}>
           {c.value ?? c.placeholder}
         </Box>
       </div>
     )
-  const Field = c.style === 2 ? "textarea" : "input"
+  }
+  const Input = c.style === 2 ? "textarea" : "input"
+  const required = field?.required ?? c.required
   return (
     <div className="grid gap-2">
-      {label}
-      <Field
+      {c.label && !field && (
+        <label htmlFor={inputId} className={LABEL}>
+          {c.label}
+        </label>
+      )}
+      <Input
+        id={inputId}
+        name={id}
         value={(form.values[id] as string | undefined) ?? ""}
         placeholder={c.placeholder}
-        required={c.required}
+        required={required}
+        aria-describedby={field?.describedBy}
         onChange={(e) => form.set(id, e.target.value)}
         className={`w-full rounded-lg border border-(--dc-select) bg-(--dc-select) px-3 text-(--dc-header) outline-none placeholder:text-(--dc-muted) focus:border-[#5865f2] ${c.style === 2 ? "min-h-20 resize-y py-2" : "h-10"}`}
       />
@@ -449,7 +484,61 @@ function TextInput({ c }: { c: DiscordComponent }) {
   )
 }
 
-function Component({ c }: { c: DiscordComponent }): ReactNode {
+function Labelled({ c }: { c: DiscordComponent }) {
+  const form = use(Form)
+  const id = useId()
+  const inner = c.component
+  if (inner?.type === 23) {
+    const key = form && inner.custom_id
+    return (
+      <Toggle on={key ? () => form.set(key, !form.values[key]) : undefined}>
+        <div className="flex items-start gap-2">
+          <Component c={inner} />
+          <div>
+            <div className="font-semibold text-(--dc-header)">{c.label}</div>
+            {c.description && <div className="text-sm text-(--dc-muted)">{c.description}</div>}
+          </div>
+        </div>
+      </Toggle>
+    )
+  }
+  const live = !!form && !!inner?.custom_id
+  const field = live
+    ? {
+        id,
+        labelledBy: `${id}-label`,
+        describedBy: c.description ? `${id}-description` : undefined,
+        required: inner?.required,
+      }
+    : undefined
+  const Label = live && inner?.type === 4 ? "label" : "div"
+  return (
+    <div className="grid gap-2">
+      <div>
+        <Label
+          id={field?.labelledBy}
+          htmlFor={Label === "label" ? id : undefined}
+          className="block font-semibold text-(--dc-header)"
+        >
+          {c.label}
+          {inner?.required && (
+            <span aria-hidden className="text-[#f23f43]">
+              {" *"}
+            </span>
+          )}
+        </Label>
+        {c.description && (
+          <div id={field?.describedBy} className="text-sm text-(--dc-muted)">
+            {c.description}
+          </div>
+        )}
+      </div>
+      {inner && <Component c={inner} field={field} />}
+    </div>
+  )
+}
+
+function Component({ c, field }: { c: DiscordComponent; field?: Field }): ReactNode {
   const form = use(Form)
   const id = form && c.custom_id
   const kids = c.components?.map((x, i) => <Component key={i} c={x} />)
@@ -463,9 +552,9 @@ function Component({ c }: { c: DiscordComponent }): ReactNode {
     case 6:
     case 7:
     case 8:
-      return <Select c={c} />
+      return <Select key={JSON.stringify(c)} c={c} field={field} />
     case 4:
-      return <TextInput c={c} />
+      return <TextInput c={c} field={field} />
     case 9:
       return (
         <div className={`flex gap-3 ${c.accessory?.type === 2 ? "items-center" : ""}`}>
@@ -536,35 +625,8 @@ function Component({ c }: { c: DiscordComponent }): ReactNode {
           <div className={`grid gap-2 ${c.spoiler ? "blur-md" : ""}`}>{kids}</div>
         </div>
       )
-    case 18: {
-      const inner = c.component
-      if (inner?.type === 23) {
-        const key = form && inner.custom_id
-        return (
-          <Toggle on={key ? () => form.set(key, !form.values[key]) : undefined}>
-            <div className="flex items-start gap-2">
-              <Component c={inner} />
-              <div>
-                <div className="font-semibold text-(--dc-header)">{c.label}</div>
-                {c.description && <div className="text-sm text-(--dc-muted)">{c.description}</div>}
-              </div>
-            </div>
-          </Toggle>
-        )
-      }
-      return (
-        <div className="grid gap-2">
-          <div>
-            <div className="font-semibold text-(--dc-header)">
-              {c.label}
-              {inner?.required && <span className="text-[#f23f43]"> *</span>}
-            </div>
-            {c.description && <div className="text-sm text-(--dc-muted)">{c.description}</div>}
-          </div>
-          {inner && <Component c={inner} />}
-        </div>
-      )
-    }
+    case 18:
+      return <Labelled c={c} />
     case 19:
       return (
         <div className="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-(--dc-border) bg-(--dc-select) text-sm text-(--dc-muted)">
@@ -958,7 +1020,7 @@ export function Messages({ replies, input, className = "", ...handlers }: Messag
         )}
         {segments.map((group, i) => {
           const { modal, choices, activity, webhook } = group[0] ?? {}
-          if (modal) return <Modal key={i} modal={modal} />
+          if (modal) return <Modal key={`${i} ${JSON.stringify(modal)}`} modal={modal} />
           if (choices) return <Autocomplete key={i} choices={choices} input={input ?? ""} />
           if (activity)
             return (

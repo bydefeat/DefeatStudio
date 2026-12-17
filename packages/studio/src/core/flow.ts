@@ -1,4 +1,4 @@
-import { catalog, findFunction } from "./catalog"
+import { findFunction, getCatalog } from "./catalog"
 import { validateMessage } from "./limits"
 import { escapeText, messageContent, messageSetup, modalLines } from "./message"
 import type { CodeMap, FlowDoc, FlowError, FlowFile, FlowNode, FlowResult, Trigger } from "./types"
@@ -36,7 +36,7 @@ const triggerErrors = (t: Trigger | undefined): string[] => {
     case "component":
       return t.customId?.trim() && t.customId.length <= 100 ? [] : ["The custom ID must be 1-100 characters"]
     case "event":
-      return catalog.events.some((e) => e.name === t.event && e.package === "@bydefeat/defeatscript")
+      return getCatalog().events.some((e) => e.name === t.event && e.package === "@bydefeat/defeatscript")
         ? []
         : [`Unknown Discord event "${t.event ?? ""}"`]
     case "extension":

@@ -38,7 +38,7 @@ API errors are `{ "error": string }` with these statuses:
 | 400 | Bad input: body is not a JSON object, missing field, path with `..`, absolute path, invalid flow name |
 | 401 / 403 | Security checks above. `403` also for paths outside `flows/`, `messages/`, `commands/`, `slash/`, or a symlink that leaves the project |
 | 404 | File not found, unknown API route |
-| 409 | DefeatScript is not installed in the project (`/api/check`), or a simulator action before `/api/sim/start` |
+| 409 | DefeatScript is not installed in the project (`/api/check`), or a simulator action with no session: before `/api/sim/start`, after a failed start or after `/api/sim/stop` |
 | 413 | Body over 5 MB |
 | 500 | Unexpected error, or an error reported by the simulator |
 
@@ -113,6 +113,10 @@ The Discord simulator (`@bydefeat/defeat.sim`) runs in a child process. It patch
 
 Response: `{ world, commands: number, warnings: string[] }`. `world` is the simulator's fixed world (guild, bot, author, users, roles, channels, ...). `warnings` lists files that could not be loaded.
 
+Every start closes the previous session first. When the start fails (for example the ad-hoc code does not compile: `500` with the compiler message, prefixed with the command's file), no session is left and actions answer `409` until a start succeeds.
+
+Each command carries `path`, its source file relative to the project (`commands/ping.ds`, `slash/hello.js`, `flows/rank.flow.json` for a flow), and `"<playground>"` for the ad-hoc command. `sim-trace` events carry that path as `file` and the command name (the slash command name, or the event type for unnamed event commands) as `command`. Their `run` ids are unique across sessions, resets and simulator restarts, so a UI can group events by `run`.
+
 Actions, all `POST`, all answering `{ replies: Reply[] }` with every reply since the session started or was reset:
 
 | Route | Body |
@@ -132,7 +136,7 @@ A reply is the simulator's normalized message, for example `{ "content": "Hi", "
 
 | Request | Response |
 |---|---|
-| `GET /api/bot` | `{ running, logs: { stream: "stdout" \| "stderr", line }[] }` (last 1000 lines of the current run) |
+| `GET /api/bot` | `{ running, startedAt?, logs: { stream: "stdout" \| "stderr", line }[] }`. `startedAt` (ms since the epoch) is set while the bot runs; `logs` are the last 1000 lines of the current run |
 | `POST /api/bot/start` | `{ running: true }`. Runs `npm start` in the project root (through the shell, so `npm.cmd` works on Windows) with `DEFEAT_TRACE=*` |
 | `POST /api/bot/stop` | `{ running: false }`. Kills the whole process tree (`taskkill /T` on Windows, the process group elsewhere) |
 
@@ -147,7 +151,7 @@ Server-to-client JSON messages only. On connect the server sends the bot state.
 | `{ type: "file", path, kind: "change" \| "delete" }` | Any file in the project changed (one recursive `fs.watch`; `node_modules`, `.git` and `.defeat` ignored). Debounced 30 ms per path. Includes changes made by Studio itself |
 | `{ type: "trace", event: TraceEvent }` | A new line in `.defeat/trace.jsonl` (written by the real bot). Only lines added after the server started; rotation and truncation restart from the top of the new file |
 | `{ type: "log", stream, line }` | A line of bot output |
-| `{ type: "bot", running, code? }` | The bot started or stopped (`code` is the exit code, `null` when killed) |
+| `{ type: "bot", running, startedAt?, code?, stopped? }` | The bot started (`startedAt`, ms since the epoch, also sent on connect while it runs) or stopped. `code` is the exit code when the bot exited on its own; after `POST /api/bot/stop` it is `null` with `stopped: true` |
 | `{ type: "sim-trace", event: TraceEvent }` | A trace event from the simulator |
 | `{ type: "sim-log", line }` | Console output of the simulator process |
 

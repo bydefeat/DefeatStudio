@@ -10,7 +10,11 @@ import { MessagePreview, PreviewProvider } from "@bydefeat/defeat.preview"
 </PreviewProvider>
 ```
 
-Exports: `MessagePreview`, `ModalPreview`, `Messages`, `ChatPreview`, `PreviewProvider`, `Markdown`, `inline`, `formatTime`, `PALETTE`, `defaultLabels`, `looseFiles` and the payload types.
+`PreviewProvider` takes `world`, `labels`, `asset` (maps image URLs) and `timeZone`. Embed timestamps and `<t:...>` tags render in the viewer's local time like Discord; pass an IANA zone such as `timeZone="UTC"` for output that does not depend on the machine (static sites, snapshots).
+
+Interactive selects and modals keep their own state until their payload changes; a new component or modal (by content) starts fresh, so consumers never need to remount them. Modal fields are linked to their labels and descriptions (`label for`, `aria-labelledby`, `aria-describedby`).
+
+Exports: `MessagePreview`, `ModalPreview`, `Messages`, `ChatPreview`, `PreviewProvider`, `Markdown`, `inline`, `formatTime(date, style?, timeZone?)`, `PALETTE`, `defaultLabels`, `looseFiles` and the payload types.
 
 ## Styling
 

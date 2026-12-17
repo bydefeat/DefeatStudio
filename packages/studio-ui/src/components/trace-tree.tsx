@@ -1,56 +1,16 @@
 import type { TraceEvent } from "@bydefeat/defeatscript"
 import { ChevronRight, Copy, Crosshair, ListTree, Trash2 } from "lucide-react"
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { type ReactNode, useMemo, useState } from "react"
+import { useStore } from "../lib/store"
+import { createTraceRuns, type TraceRun, type TraceRuns } from "../lib/trace"
 import { type MenuItem, Select, toast, useContextMenu } from "./ui"
 
-export interface TraceRun {
-  key: string
-  run: string
-  command: string
-  file?: string
-  at: number
-  events: TraceEvent[]
-}
+export type { TraceRun }
 
-const MAX_RUNS = 300
-
-export function useTraceRuns() {
-  const [runs, setRuns] = useState<TraceRun[]>([])
-  const queue = useRef<[TraceEvent, string][]>([])
-  const frame = useRef(0)
-  const flush = useCallback(() => {
-    frame.current = 0
-    const batch = queue.current.splice(0)
-    if (!batch.length) return
-    setRuns((old) => {
-      const next = [...old]
-      const index = new Map(next.map((r, i) => [r.key, i]))
-      for (const [e, epoch] of batch) {
-        const key = `${epoch}:${e.run}`
-        const i = index.get(key)
-        const run = i === undefined ? undefined : next[i]
-        if (run && i !== undefined) next[i] = { ...run, events: [...run.events, e] }
-        else {
-          index.set(key, next.length)
-          next.push({ key, run: e.run, command: e.command, file: e.file, at: Date.now(), events: [e] })
-        }
-      }
-      return next.length > MAX_RUNS ? next.slice(-MAX_RUNS) : next
-    })
-  }, [])
-  const push = useCallback(
-    (event: TraceEvent, epoch = "") => {
-      queue.current.push([event, epoch])
-      if (!frame.current) frame.current = requestAnimationFrame(flush)
-    },
-    [flush],
-  )
-  const clear = useCallback(() => {
-    queue.current = []
-    setRuns([])
-  }, [])
-  useEffect(() => () => cancelAnimationFrame(frame.current), [])
-  return { runs, push, clear }
+export function useTraceRuns(shared?: TraceRuns) {
+  const [own] = useState(() => shared ?? createTraceRuns())
+  const runs = useStore(own.store)
+  return { runs, push: own.push, clear: own.clear }
 }
 
 const ms = (n: number) => (n < 10 ? `${n.toFixed(2)} ms` : `${Math.round(n)} ms`)

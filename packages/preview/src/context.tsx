@@ -37,7 +37,7 @@ export const emptyWorld: World = {
   emojis: [],
 }
 
-export type PreviewOptions = { world: World; labels: Labels; asset: (url: string) => string }
+export type PreviewOptions = { world: World; labels: Labels; asset: (url: string) => string; timeZone?: string }
 
 const Options = createContext<PreviewOptions>({ world: emptyWorld, labels: defaultLabels, asset: (url) => url })
 

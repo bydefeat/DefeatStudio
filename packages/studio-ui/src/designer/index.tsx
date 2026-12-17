@@ -30,10 +30,13 @@ import {
   useContextMenu,
 } from "../components/ui"
 import { api } from "../lib/api"
+import { setDirty } from "../lib/dirty"
+import { consume, useIntent } from "../lib/intent"
 import { go } from "../lib/route"
 import { useServer } from "../lib/ws"
 import { MessageEditor } from "./editor"
 import { Gallery } from "./gallery"
+import { createHistory, type DocHistory } from "./history"
 import { docName, docPath, emptyDoc, parseDoc, stringify, usedVars, validName } from "./model"
 import { useCopy } from "./preview"
 
@@ -47,7 +50,16 @@ const useStable = <A extends unknown[], R>(f: (...args: A) => R) => {
 }
 
 const isDoc = (p: string) => p.startsWith("messages/") && p.endsWith(".message.json")
-const isDirty = (d?: Draft) => !!d && stringify(d.doc) !== d.saved
+const dirtyCache = new WeakMap<Draft, boolean>()
+const isDirty = (d?: Draft) => {
+  if (!d) return false
+  let v = dirtyCache.get(d)
+  if (v === undefined) {
+    v = stringify(d.doc) !== d.saved
+    dirtyCache.set(d, v)
+  }
+  return v
+}
 
 const unique = (name: string, taken: string[]) => {
   if (!taken.includes(docPath(name))) return name
@@ -321,11 +333,14 @@ export function Designer({ file }: { file?: string }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [error, setError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState<string[]>([])
   const [gallery, setGallery] = useState(false)
   const [creating, setCreating] = useState<"message" | "modal" | null>(null)
   const busy = useRef(new Set<string>())
+  const again = useRef(new Set<string>())
   const written = useRef(new Map<string, Set<string>>())
+  const histories = useRef(new Map<string, DocHistory<DesignerDoc>>())
+  const kinds = useRef(new Map<string, { mtime: number; entry: Entry }>())
   const write = useCallback(async (p: string, content: string) => {
     const mine = written.current.get(p) ?? new Set()
     mine.add(content)
@@ -336,21 +351,32 @@ export function Designer({ file }: { file?: string }) {
   const draftsRef = useRef(drafts)
   draftsRef.current = drafts
   const path = file && isDoc(file) ? file : undefined
+  const pathRef = useRef(path)
+  pathRef.current = path
   const draft = path ? drafts[path] : undefined
+  const intent = useIntent()
 
+  const listing = useRef(0)
   const refresh = useCallback(async () => {
+    const id = ++listing.current
     const files = (await api.files("messages")).filter((f) => isDoc(f.path))
     const list = await Promise.all(
       files.map(async (f): Promise<Entry> => {
         const known = draftsRef.current[f.path]
         if (known) return { path: f.path, kind: known.doc.kind }
+        const cached = kinds.current.get(f.path)
+        if (cached && cached.mtime === f.mtime) return cached.entry
+        let entry: Entry
         try {
-          return { path: f.path, kind: parseDoc(await api.read(f.path), f.path).kind }
+          entry = { path: f.path, kind: parseDoc(await api.read(f.path), f.path).kind }
         } catch {
-          return { path: f.path, broken: true }
+          entry = { path: f.path, broken: true }
         }
+        kinds.current.set(f.path, { mtime: f.mtime, entry })
+        return entry
       }),
     )
+    if (id !== listing.current) return
     setEntries(list)
     setLoading(false)
   }, [])
@@ -363,30 +389,63 @@ export function Designer({ file }: { file?: string }) {
   }, [refresh])
 
   const load = useCallback(async (p: string) => {
+    const before = draftsRef.current[p]
     try {
-      const doc = parseDoc(await api.read(p), p)
-      setDrafts((d) => ({ ...d, [p]: { doc, saved: stringify(doc) } }))
-      setError(null)
+      const content = await api.read(p)
+      const doc = parseDoc(content, p)
+      const saved = stringify(doc)
+      setDrafts((d) => {
+        const cur = d[p]
+        if (cur !== before && cur) return d
+        if (cur && cur.saved === saved) return d
+        if (cur && isDirty(cur)) return d
+        return { ...d, [p]: { doc, saved } }
+      })
+      if (pathRef.current === p) setError(null)
     } catch (e) {
-      setError(`Could not open ${docName(p)}: ${(e as Error).message}`)
+      if (pathRef.current === p && !draftsRef.current[p])
+        setError(`Could not open ${docName(p)}: ${(e as Error).message}`)
     }
   }, [])
 
+  const opened = useRef<string | undefined>(undefined)
   useEffect(() => {
-    setConflict(null)
-    setError(null)
-    if (path && !draftsRef.current[path]) load(path)
+    if (opened.current !== path) {
+      opened.current = path
+      setConflict(null)
+      setError(null)
+    }
+    if (!path) return
+    const d = draftsRef.current[path]
+    if (!d || !isDirty(d)) load(path)
   }, [path, load])
+
+  useEffect(() => {
+    if (!intent) return
+    if (intent.type === "new-message" || intent.type === "new-modal") {
+      consume(intent.id)
+      setCreating(intent.type === "new-modal" ? "modal" : "message")
+    } else if (intent.type === "message-templates") {
+      consume(intent.id)
+      setGallery(true)
+    }
+  }, [intent])
 
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useServer((m) => {
+    if (m.type === "reconnect") {
+      refresh().catch(() => {})
+      if (pathRef.current) load(pathRef.current)
+      return
+    }
     if (m.type !== "file" || !m.path.startsWith("messages/")) return
     clearTimeout(timer.current)
     timer.current = setTimeout(() => refresh().catch(() => {}), 120)
     const d = draftsRef.current[m.path]
-    if (m.path !== path) {
+    if (m.path !== pathRef.current) {
       if (d && !isDirty(d))
         setDrafts((all) => {
+          if (all[m.path] !== d) return all
           const next = { ...all }
           delete next[m.path]
           return next
@@ -406,17 +465,21 @@ export function Designer({ file }: { file?: string }) {
       .then((content) => {
         const current = draftsRef.current[m.path]
         if (!current) return load(m.path)
+        if (written.current.get(m.path)?.has(content)) return
         const doc = parseDoc(content, m.path)
         const incoming = stringify(doc)
-        if (incoming === current.saved || written.current.get(m.path)?.has(content)) return
+        if (incoming === current.saved) return
         if (incoming === stringify(current.doc)) {
-          setDrafts((all) => ({ ...all, [m.path]: { doc: current.doc, saved: incoming } }))
+          setDrafts((all) => {
+            const cur = all[m.path]
+            return cur ? { ...all, [m.path]: { doc: cur.doc, saved: incoming } } : all
+          })
           return
         }
         if (!isDirty(current)) {
-          setDrafts((all) => ({ ...all, [m.path]: { doc, saved: incoming } }))
+          setDrafts((all) => (all[m.path] === current ? { ...all, [m.path]: { doc, saved: incoming } } : all))
           toast(`Reloaded ${docName(m.path)}`, { description: "It changed on disk." })
-        } else setConflict(incoming)
+        } else if (pathRef.current === m.path) setConflict(incoming)
       })
       .catch(() => {})
   })
@@ -432,36 +495,46 @@ export function Designer({ file }: { file?: string }) {
   const dirty = !!path && dirtyList.split("\n").includes(path)
   const anyDirty = dirtyList !== ""
   useEffect(() => {
-    if (!anyDirty) return
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
-    addEventListener("beforeunload", warn)
-    return () => removeEventListener("beforeunload", warn)
+    setDirty("designer", anyDirty)
   }, [anyDirty])
 
-  const save = useCallback(async () => {
-    if (!path || busy.current.has(path)) return
-    const d = draftsRef.current[path]
-    if (!d) return
-    const content = stringify(d.doc)
-    if (content === d.saved) return
-    busy.current.add(path)
-    setSaving(true)
-    try {
-      await write(path, content)
-      setDrafts((all) => ({ ...all, [path]: { doc: all[path]?.doc ?? d.doc, saved: content } }))
-      setEntries((list) =>
-        list.some((e) => e.path === path)
-          ? list
-          : [...list, { path, kind: d.doc.kind }].sort((a, b) => a.path.localeCompare(b.path)),
-      )
-      setConflict(null)
-    } catch (e) {
-      toast.error("Could not save", { description: (e as Error).message })
-    } finally {
-      busy.current.delete(path)
-      setSaving(false)
-    }
-  }, [path, write])
+  const saveFile = useCallback(
+    async (p: string) => {
+      if (busy.current.has(p)) {
+        again.current.add(p)
+        return
+      }
+      const d = draftsRef.current[p]
+      if (!d) return
+      const content = stringify(d.doc)
+      if (content === d.saved) return
+      busy.current.add(p)
+      setSaving((s) => [...s, p])
+      try {
+        await write(p, content)
+        setDrafts((all) => (all[p] ? { ...all, [p]: { doc: all[p].doc, saved: content } } : all))
+        setEntries((list) =>
+          list.some((e) => e.path === p)
+            ? list
+            : [...list, { path: p, kind: d.doc.kind }].sort((a, b) => a.path.localeCompare(b.path)),
+        )
+        if (pathRef.current === p) setConflict(null)
+      } catch (e) {
+        again.current.delete(p)
+        toast.error("Could not save", { description: (e as Error).message })
+      } finally {
+        busy.current.delete(p)
+        setSaving((s) => s.filter((x) => x !== p))
+      }
+      if (again.current.delete(p)) queueMicrotask(() => void saveRef.current(p))
+    },
+    [write],
+  )
+  const saveRef = useRef(saveFile)
+  saveRef.current = saveFile
+  const save = useCallback(() => {
+    if (pathRef.current) void saveFile(pathRef.current)
+  }, [saveFile])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -485,6 +558,15 @@ export function Designer({ file }: { file?: string }) {
     [path],
   )
 
+  const historyOf = (p: string) => {
+    let h = histories.current.get(p)
+    if (!h) {
+      h = createHistory<DesignerDoc>()
+      histories.current.set(p, h)
+    }
+    return h
+  }
+
   const create = async (doc: DesignerDoc) => {
     const p = docPath(doc.name)
     if (busy.current.has(p)) return
@@ -495,6 +577,7 @@ export function Designer({ file }: { file?: string }) {
     } finally {
       busy.current.delete(p)
     }
+    histories.current.delete(p)
     setDrafts((all) => ({ ...all, [p]: { doc, saved: content } }))
     setEntries((list) =>
       list.some((e) => e.path === p)
@@ -506,12 +589,23 @@ export function Designer({ file }: { file?: string }) {
 
   const rename = async (from: string, name: string) => {
     const to = docPath(name)
+    if (busy.current.has(from) || busy.current.has(to)) return
     const d = draftsRef.current[from]
     const doc = d ? d.doc : parseDoc(await api.read(from), from)
     const next = { ...doc, name }
     const content = stringify(next)
-    await write(to, content)
-    await api.remove(from)
+    busy.current.add(from)
+    busy.current.add(to)
+    try {
+      await write(to, content)
+      await api.remove(from)
+    } finally {
+      busy.current.delete(from)
+      busy.current.delete(to)
+    }
+    const h = histories.current.get(from)
+    histories.current.delete(from)
+    if (h) histories.current.set(to, h)
     setDrafts((all) => {
       const out = { ...all, [to]: { doc: next, saved: content } }
       delete out[from]
@@ -520,18 +614,19 @@ export function Designer({ file }: { file?: string }) {
     setEntries((list) =>
       list.map((e) => (e.path === from ? { ...e, path: to } : e)).sort((a, b) => a.path.localeCompare(b.path)),
     )
-    if (path === from) go("designer", to)
+    if (pathRef.current === from) go("designer", to)
   }
 
   const remove = async (p: string) => {
     await api.remove(p)
+    histories.current.delete(p)
     setDrafts((all) => {
       const out = { ...all }
       delete out[p]
       return out
     })
     setEntries((list) => list.filter((e) => e.path !== p))
-    if (path === p) go("designer")
+    if (pathRef.current === p) go("designer")
   }
 
   const duplicate = async (p: string) => {
@@ -606,6 +701,7 @@ export function Designer({ file }: { file?: string }) {
             key={path}
             doc={draft.doc}
             onChange={change}
+            history={historyOf(path)}
             global
             start={
               <div className="mr-2 flex min-w-0 items-center gap-1.5">
@@ -628,8 +724,9 @@ export function Designer({ file }: { file?: string }) {
                 </Button>
                 <Button
                   variant={dirty ? "brand" : "default"}
-                  icon={saving ? LoaderCircle : Save}
-                  disabled={saving || !dirty}
+                  icon={saving.includes(path) ? LoaderCircle : Save}
+                  disabled={saving.includes(path) || !dirty}
+                  className={cx(saving.includes(path) && "[&_svg]:animate-spin")}
                   onClick={save}
                   aria-keyshortcuts="Control+S"
                   tip="Save"

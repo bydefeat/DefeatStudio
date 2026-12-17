@@ -38,6 +38,11 @@ export function CodePanel({
     [result],
   )
   const code = result?.code ?? ""
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1200)
+    return () => clearTimeout(t)
+  }, [copied])
   const hover = useRef({ map, onHover })
   hover.current = { map, onHover }
   useEffect(() => {
@@ -77,10 +82,10 @@ export function CodePanel({
             icon={copied ? Check : Copy}
             label="Copy code"
             onClick={() =>
-              navigator.clipboard?.writeText(code).then(() => {
-                setCopied(true)
-                setTimeout(() => setCopied(false), 1200)
-              })
+              navigator.clipboard
+                ?.writeText(code)
+                .then(() => setCopied(true))
+                .catch(() => {})
             }
           />
           <IconButton icon={X} label="Hide code" onClick={onClose} />

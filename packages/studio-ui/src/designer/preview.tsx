@@ -25,6 +25,7 @@ import {
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { Button, cx, IconButton, Input, type MenuItem, Tabs, toast, useContextMenu } from "../components/ui"
 import { ApiError, api, type CheckError } from "../lib/api"
+import { loadChoice, save } from "../lib/storage"
 import { mapStrings, put, SAMPLES, sample, substitute, usedVars } from "./model"
 
 const vars = (dark: boolean) =>
@@ -51,8 +52,6 @@ const world: World = {
   ],
   emojis: [],
 }
-
-const stored = <T extends string>(key: string, fallback: T) => (localStorage.getItem(key) as T | null) ?? fallback
 
 export function useCopy() {
   const [copied, setCopied] = useState<string | null>(null)
@@ -297,10 +296,10 @@ export const PreviewPane = memo(function PreviewPane({
   onChange: (doc: DesignerDoc) => void
 }) {
   const [tab, setTab] = useState<"preview" | "code" | "json">("preview")
-  const [theme, setTheme] = useState(() => stored<"dark" | "light">("designer.preview.theme", "dark"))
-  const [width, setWidth] = useState(() => stored<"desktop" | "mobile">("designer.preview.width", "desktop"))
-  useEffect(() => localStorage.setItem("designer.preview.theme", theme), [theme])
-  useEffect(() => localStorage.setItem("designer.preview.width", width), [width])
+  const [theme, setTheme] = useState(() => loadChoice("designer.preview.theme", ["dark", "light"], "dark"))
+  const [width, setWidth] = useState(() => loadChoice("designer.preview.width", ["desktop", "mobile"], "desktop"))
+  useEffect(() => save("designer.preview.theme", theme), [theme])
+  useEffect(() => save("designer.preview.width", width), [width])
   const code = useMemo(() => messageCode(doc), [doc])
   const json = useMemo(() => JSON.stringify(doc.kind === "modal" ? doc.modal : doc.message, null, 2), [doc])
   const check = useCheck(code)

@@ -1,16 +1,17 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium, type Locator, type Page } from "playwright"
 
 const UI_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const REPO = resolve(UI_DIR, "../..")
 const DEFEATSCRIPT = resolve(process.env.DEFEATSCRIPT_DIR ?? join(REPO, "../DefeatScript"))
-const PORT = Number(process.env.E2E_PORT ?? 4801)
+let PORT = Number(process.env.E2E_PORT ?? 0)
 const SHOTS = process.env.E2E_SHOTS
-const BIN = join(UI_DIR, "node_modules/.bin", process.platform === "win32" ? "vite.exe" : "vite")
+const VITE = join(dirname(createRequire(import.meta.url).resolve("vite/package.json")), "bin/vite.js")
 
 const failures: string[] = []
 let passed = 0
@@ -45,7 +46,7 @@ const setup = () => {
 
 const build = () => {
   if (process.env.DEFEAT_STUDIO_UI) return
-  const r = spawnSync(BIN, ["build", "--outDir", ui, "--emptyOutDir", "--logLevel", "error"], {
+  const r = spawnSync("node", [VITE, "build", "--outDir", ui, "--emptyOutDir", "--logLevel", "error"], {
     cwd: UI_DIR,
     stdio: "inherit",
   })
@@ -54,11 +55,15 @@ const build = () => {
 
 const startServer = () =>
   new Promise<{ child: ChildProcess; url: string }>((done, fail) => {
-    const child = spawn("node", [join(DEFEATSCRIPT, "dist/cli.js"), "studio", "--no-open", "--port", String(PORT)], {
-      cwd: project,
-      env: { ...process.env, DEFEAT_STUDIO_UI: ui },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
+    const child = spawn(
+      "node",
+      [join(DEFEATSCRIPT, "dist/cli.js"), "studio", "--no-open", "--port", process.env.E2E_PORT ?? "0"],
+      {
+        cwd: project,
+        env: { ...process.env, DEFEAT_STUDIO_UI: ui },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    )
     let out = ""
     const timer = setTimeout(() => fail(new Error(`server did not start:\n${out}`)), 30000)
     const read = (b: Buffer) => {
@@ -66,7 +71,9 @@ const startServer = () =>
       const m = /http:\/\/127\.0\.0\.1:(\d+)\/\?t=[0-9a-f]+/.exec(out)
       if (m) {
         clearTimeout(timer)
-        if (Number(m[1]) !== PORT) fail(new Error(`port ${PORT} is busy, the server took ${m[1]}`))
+        if (process.env.E2E_PORT && Number(m[1]) !== PORT)
+          fail(new Error(`port ${PORT} is busy, the server took ${m[1]}`))
+        PORT = Number(m[1])
         done({ child, url: m[0] })
       }
     }
@@ -90,8 +97,7 @@ const shot = async (page: Page, name: string) => {
 
 const at = (page: Page, path: string) => page.locator(`[data-path="${path}"]`).first()
 const head = (page: Page, path: string) => at(page, path).locator(":scope > header")
-const input = (page: Page, path: string): Locator =>
-  at(page, path).locator("input, textarea").first()
+const input = (page: Page, path: string): Locator => at(page, path).locator("input, textarea").first()
 const preview = (page: Page) => page.locator('aside[aria-label="Preview and output"]')
 const issues = (page: Page) => page.locator("button", { hasText: /^(Valid|\d+ issues?)$/ }).first()
 const pause = (ms = 650) => new Promise((r) => setTimeout(r, ms))
@@ -211,7 +217,10 @@ async function embeds(page: Page) {
   await save(page)
   const e = readDoc("hello").message.embeds[0]
   check("author fields saved", e.author.name === "Author $username" && e.author.url === "https://example.com/author", e)
-  check("title, url, description saved", e.title === "Big title" && e.url === "https://example.com" && e.description === "Some *description*")
+  check(
+    "title, url, description saved",
+    e.title === "Big title" && e.url === "https://example.com" && e.description === "Some *description*",
+  )
   check("color saved as a number", e.color === 0xff0000, e.color)
   check("timestamp saved as ISO", !Number.isNaN(Date.parse(e.timestamp)), e.timestamp)
   check("thumbnail and image saved", e.thumbnail.url.endsWith("1.png") && e.image.url.endsWith("2.png"))
@@ -270,7 +279,11 @@ async function rows(page: Page) {
   await at(page, b).getByText("Disabled").click()
   await save(page)
   let btn = readDoc("hello").message.components[0].components[0]
-  check("link button saved with url and no custom_id", btn.style === 5 && btn.url === "https://example.com" && !btn.custom_id, btn)
+  check(
+    "link button saved with url and no custom_id",
+    btn.style === 5 && btn.url === "https://example.com" && !btn.custom_id,
+    btn,
+  )
   check("emoji and disabled saved", btn.emoji?.name === "👋" && btn.disabled === true, btn)
   await at(page, "components[0]").getByRole("button", { name: "Add to row" }).click()
   await page.getByRole("menuitem", { name: "Button" }).click()
@@ -285,7 +298,9 @@ async function rows(page: Page) {
   const q = "components[0].components[2]"
   await head(page, q).hover()
   await at(page, q).getByRole("button", { name: "Duplicate Button" }).click()
-  await at(page, "components[0].components[3].custom_id").getByText(/is already used by/).waitFor()
+  await at(page, "components[0].components[3].custom_id")
+    .getByText(/is already used by/)
+    .waitFor()
   check("duplicate custom IDs are reported", true)
   await head(page, "components[0].components[3]").hover()
   await at(page, "components[0].components[3]").getByRole("button", { name: "Remove Button" }).click()
@@ -324,14 +339,21 @@ async function rows(page: Page) {
   await at(page, s).getByRole("button", { name: "Forum" }).click()
   await save(page)
   const channel = readDoc("hello").message.components[1].components[0]
-  check("channel select with channel types", channel.type === 8 && channel.channel_types.join() === "0,15" && !channel.options, channel)
+  check(
+    "channel select with channel types",
+    channel.type === 8 && channel.channel_types.join() === "0,15" && !channel.options,
+    channel,
+  )
   for (const kind of ["User select", "Role select", "Mentionable select"]) {
     await choose(page, at(page, s).getByLabel("Select kind"), kind)
     await pause(100)
   }
   await save(page)
   check("mentionable select", readDoc("hello").message.components[1].components[0].type === 7)
-  check("add to row is disabled next to a select", await at(page, "components[1]").getByRole("button", { name: "Add to row" }).isDisabled())
+  check(
+    "add to row is disabled next to a select",
+    await at(page, "components[1]").getByRole("button", { name: "Add to row" }).isDisabled(),
+  )
   await at(page, "content").locator("textarea").click()
   await page.getByText("Ephemeral").click()
   await page.getByText("Silent").click()
@@ -350,9 +372,18 @@ async function variables(page: Page) {
   await at(page, "embeds[0].title").getByRole("button", { name: "Insert variable into Title" }).click()
   const picker = page.getByLabel("Search functions")
   check("picker focuses its search", await picker.evaluate((el) => el === document.activeElement))
-  check("picker lists common functions", await page.getByRole("option", { name: /\$guildName/ }).first().isVisible())
+  check(
+    "picker lists common functions",
+    await page
+      .getByRole("option", { name: /\$guildName/ })
+      .first()
+      .isVisible(),
+  )
   await picker.fill("server's members")
-  await page.getByRole("option", { name: /\$guildMemberCount/ }).first().waitFor()
+  await page
+    .getByRole("option", { name: /\$guildMemberCount/ })
+    .first()
+    .waitFor()
   check("picker searches descriptions", true)
   await picker.fill("guildName")
   await picker.press("Enter")
@@ -389,8 +420,15 @@ async function v2(page: Page) {
   }
   let m = await doc()
   check("switching to V2 sets the flag", (m.flags & 32768) !== 0, m.flags)
-  check("content becomes a text display", m.components[0].type === 10 && m.components[0].content === "Hi $username", m.components[0])
-  check("embed becomes a container", m.components.some((c: { type: number }) => c.type === 17))
+  check(
+    "content becomes a text display",
+    m.components[0].type === 10 && m.components[0].content === "Hi $username",
+    m.components[0],
+  )
+  check(
+    "embed becomes a container",
+    m.components.some((c: { type: number }) => c.type === 17),
+  )
   check("no content or embeds remain", m.content === undefined && m.embeds === undefined)
   const sec = section(page, "Components")
   await addMenu(page, sec, "Add", "Container")
@@ -423,10 +461,17 @@ async function v2(page: Page) {
     box.components.map((k: { type: number }) => k.type).join() === "10,9,12,13,14,1",
     box.components.map((k: { type: number }) => k.type),
   )
-  check("section has 3 texts and a button accessory", box.components[1].components.length === 3 && box.components[1].accessory.type === 2)
-  check("gallery has 2 items", box.components[2].items.length === 2 && box.components[2].items[1].description === "Second image")
+  check(
+    "section has 3 texts and a button accessory",
+    box.components[1].components.length === 3 && box.components[1].accessory.type === 2,
+  )
+  check(
+    "gallery has 2 items",
+    box.components[2].items.length === 2 && box.components[2].items[1].description === "Second image",
+  )
   check("separator large without divider", box.components[4].spacing === 2 && box.components[4].divider === false)
-  for (const t of ["Text", "Section", "Media gallery", "File", "Separator", "Action row"]) await addMenu(page, sec, "Add", t)
+  for (const t of ["Text", "Section", "Media gallery", "File", "Separator", "Action row"])
+    await addMenu(page, sec, "Add", t)
   check("components counter", await sec.getByText(/^\d+\/40/).isVisible())
   const r = await compiles(page)
   check("V2 message compiles", r.ok, r)
@@ -435,7 +480,10 @@ async function v2(page: Page) {
   m = await doc()
   check("back to classic clears the V2 flag", ((m.flags ?? 0) & 32768) === 0, m.flags)
   check("containers become embeds", Array.isArray(m.embeds) && m.embeds.length >= 1, m.embeds)
-  check("classic again has only action rows", (m.components ?? []).every((k: { type: number }) => k.type === 1))
+  check(
+    "classic again has only action rows",
+    (m.components ?? []).every((k: { type: number }) => k.type === 1),
+  )
 }
 
 async function modal(page: Page) {
@@ -487,7 +535,8 @@ async function modal(page: Page) {
   check("modal title and custom id", m.title === "Apply now" && m.custom_id === "apply", m)
   check(
     "modal component kinds",
-    m.components.map((c: { type: number; component?: { type: number } }) => c.component?.type ?? c.type).join() === "4,21,22,23,10",
+    m.components.map((c: { type: number; component?: { type: number } }) => c.component?.type ?? c.type).join() ===
+      "4,21,22,23,10",
     m.components,
   )
   check("radio group has 2 options", m.components[1].component.options.length === 2)
@@ -503,7 +552,10 @@ async function templates(page: Page) {
   const { TEMPLATES } = await import("../src/designer/templates")
   for (const t of TEMPLATES) {
     await page.locator("nav[aria-label=Messages]").getByRole("button", { name: "Templates" }).click()
-    await page.getByRole("dialog").getByRole("button", { name: new RegExp(t.description.slice(0, 30).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }).click()
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: new RegExp(t.description.slice(0, 30).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })
+      .click()
     await until(async () => (await hash(page)).includes(`messages/${t.id}`))
     const path = (await hash(page)).replace(/^#\/designer\//, "")
     await issues(page).waitFor()
@@ -546,7 +598,10 @@ async function disk(page: Page) {
   check("rename moves the file", await until(() => existsSync(file("hello-renamed")) && !existsSync(file("hello"))))
   check("rename updates the route", (await hash(page)).endsWith("messages/hello-renamed.message.json"))
   check("rename updates the document name", readDoc("hello-renamed").name === "hello-renamed")
-  writeFileSync(file("outside"), JSON.stringify({ version: 1, kind: "message", name: "outside", message: { content: "Made by hand" } }))
+  writeFileSync(
+    file("outside"),
+    JSON.stringify({ version: 1, kind: "message", name: "outside", message: { content: "Made by hand" } }),
+  )
   await page.locator("nav[aria-label=Messages]").getByText("outside").waitFor()
   check("new files on disk appear in the list", true)
   const gone = page.locator("nav[aria-label=Messages] li", { hasText: "outside" }).first()
@@ -554,7 +609,10 @@ async function disk(page: Page) {
   await gone.getByRole("button", { name: "Delete outside" }).click()
   await page.getByRole("dialog", { name: "Delete outside?" }).waitFor()
   await shot(page, "confirm")
-  await page.getByRole("dialog", { name: "Delete outside?" }).getByRole("button", { name: "Delete", exact: true }).click()
+  await page
+    .getByRole("dialog", { name: "Delete outside?" })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click()
   check("delete removes the file", await until(() => !existsSync(file("outside"))))
   writeFileSync(file("broken"), "{ nope")
   await page.goto(`http://127.0.0.1:${PORT}/#/designer/messages/broken.message.json`)
@@ -568,10 +626,15 @@ async function looks(page: Page) {
   await preview(page).getByText("Welcome to Defeat Lounge!").first().waitFor()
   const bg = () => preview(page).locator(".dc-light, .dc-dark").first().getAttribute("class")
   const before = await bg()
-  await preview(page).getByRole("button", { name: /Preview in (light|dark) theme/ }).click()
+  await preview(page)
+    .getByRole("button", { name: /Preview in (light|dark) theme/ })
+    .click()
   check("preview theme toggles", (await bg()) !== before)
   await preview(page).getByRole("button", { name: "Mobile width" }).click()
-  const width = await preview(page).locator(".dc-light, .dc-dark").first().evaluate((el) => el.getBoundingClientRect().width)
+  const width = await preview(page)
+    .locator(".dc-light, .dc-dark")
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().width)
   check("mobile width", width <= 400, width)
   await shot(page, "mobile")
   await preview(page).getByRole("button", { name: "Desktop width" }).click()
@@ -614,7 +677,10 @@ async function kit(page: Page) {
   await shot(page, "tooltip")
   await page.mouse.move(1, 1)
   await head(page, "embeds[0]").click({ button: "right" })
-  check("right click opens the block menu", await page.getByRole("menu").getByRole("menuitem", { name: "Duplicate" }).isVisible())
+  check(
+    "right click opens the block menu",
+    await page.getByRole("menu").getByRole("menuitem", { name: "Duplicate" }).isVisible(),
+  )
   await shot(page, "context-menu")
   await page.keyboard.press("Escape")
   check("Escape closes the menu", await until(async () => (await page.getByRole("menu").count()) === 0))
@@ -622,7 +688,10 @@ async function kit(page: Page) {
   await page.getByRole("menu").waitFor()
   await page.keyboard.press("d")
   await page.keyboard.press("Enter")
-  check("menu typeahead and Enter duplicate the embed", await until(async () => (await at(page, "embeds[1]").count()) === 1))
+  check(
+    "menu typeahead and Enter duplicate the embed",
+    await until(async () => (await at(page, "embeds[1]").count()) === 1),
+  )
   await page.keyboard.press("ControlOrMeta+z")
   check("undo after a menu action", await until(async () => (await at(page, "embeds[1]").count()) === 0))
   await input(page, "embeds[0].title").click({ button: "right" })
@@ -639,19 +708,28 @@ async function kit(page: Page) {
   await page.keyboard.press("Escape")
   await at(page, "embeds[0].color").getByRole("button").first().click()
   await page.getByRole("button", { name: "#57F287" }).click()
-  check("color preset applies", (await at(page, "embeds[0].color").getByRole("button").first().textContent())?.includes("#57F287"))
+  check(
+    "color preset applies",
+    (await at(page, "embeds[0].color").getByRole("button").first().textContent())?.includes("#57F287"),
+  )
   await shot(page, "color-picker")
   await page.keyboard.press("Escape")
   await at(page, "embeds[0].timestamp").getByRole("button").first().click()
   await page.getByRole("dialog", { name: "Pick a date" }).getByRole("button", { name: "Now" }).click()
   await shot(page, "date-picker")
   await page.keyboard.press("Escape")
-  check("date picker sets a timestamp", !(await at(page, "embeds[0].timestamp").getByRole("button").first().textContent())?.includes("No date"))
+  check(
+    "date picker sets a timestamp",
+    !(await at(page, "embeds[0].timestamp").getByRole("button").first().textContent())?.includes("No date"),
+  )
   await preview(page).getByText("Welcome to Defeat Lounge!").first().click({ button: "right" })
   await page.getByRole("menuitem", { name: "Copy JSON" }).click()
   await page.getByText("JSON copied").waitFor()
   await shot(page, "toast")
-  check("preview menu copies with a toast", JSON.parse(await page.evaluate(() => navigator.clipboard.readText())).embeds?.length === 1)
+  check(
+    "preview menu copies with a toast",
+    JSON.parse(await page.evaluate(() => navigator.clipboard.readText())).embeds?.length === 1,
+  )
   await page.keyboard.press("ControlOrMeta+z")
 }
 
@@ -697,11 +775,20 @@ const stats = (list: number[]) => {
 
 async function speed(page: Page) {
   console.log("Performance")
-  const fields = Array.from({ length: 25 }, (_, i) => ({ name: `Field ${i + 1}`, value: `Value ${i + 1}`, inline: true }))
+  const fields = Array.from({ length: 25 }, (_, i) => ({
+    name: `Field ${i + 1}`,
+    value: `Value ${i + 1}`,
+    inline: true,
+  }))
   const description = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(60)
   writeFileSync(
     file("perf"),
-    JSON.stringify({ version: 1, kind: "message", name: "perf", message: { embeds: [{ title: "Perf", description, fields }] } }),
+    JSON.stringify({
+      version: 1,
+      kind: "message",
+      name: "perf",
+      message: { embeds: [{ title: "Perf", description, fields }] },
+    }),
   )
   await page.goto(`http://127.0.0.1:${PORT}/#/designer/messages/perf.message.json`)
   const area = input(page, "embeds[0].description")
@@ -748,7 +835,11 @@ async function speed(page: Page) {
   const dragging = await collect(page)
   await save(page)
   const names = readDoc("perf").message.embeds[0].fields.map((f: { name: string }) => f.name)
-  check("25 drag reorders land in the right order", names.join() === expected.join() && wrong === 0, { wrong, names, expected })
+  check("25 drag reorders land in the right order", names.join() === expected.join() && wrong === 0, {
+    wrong,
+    names,
+    expected,
+  })
   await page.setViewportSize({ width: 1440, height: 900 })
   console.log(
     `       dragging: ${elapsed} ms for the drags, slow events ${JSON.stringify(stats(dragging.events))}, long tasks ${JSON.stringify(dragging.long.map(Math.round))}`,

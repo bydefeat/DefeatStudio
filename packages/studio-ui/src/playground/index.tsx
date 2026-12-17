@@ -15,11 +15,12 @@ import { clock, lineCol, type TraceRun, TraceTree, useTraceRuns } from "../compo
 import { Select, toast } from "../components/ui"
 import { ApiError, api, type CheckError, type FileInfo, type SimReplies } from "../lib/api"
 import { useProject } from "../lib/project"
+import { load, save } from "../lib/storage"
 import { useServer } from "../lib/ws"
 import { Channel, type Turn } from "./channel"
 
 const KEY = "studio.playground."
-const saved = (key: string, fallback: string) => localStorage.getItem(KEY + key) ?? fallback
+const saved = (key: string, fallback: string) => load(KEY + key) ?? fallback
 
 const DEFAULT_CODE = `$c[Send !test in the channel on the right]
 $title[Hello $username!]
@@ -77,7 +78,7 @@ function Install() {
 
 function useSplit(key: string, initial: number) {
   const [size, setSize] = useState(() => Number(saved(key, String(initial))) || initial)
-  useEffect(() => localStorage.setItem(KEY + key, String(Math.round(size))), [key, size])
+  useEffect(() => save(KEY + key, String(Math.round(size))), [key, size])
   const start = (e: ReactPointerEvent<HTMLElement>) => {
     const container = e.currentTarget.parentElement?.parentElement
     if (!container) return
@@ -123,48 +124,66 @@ export function Playground() {
   const seen = useRef(0)
   const ids = useRef(0)
   const last = useRef<Action | null>(null)
-  const latest = useRef({ code, name, type, session, user, busy })
-  latest.current = { code, name, type, session, user, busy }
+  const latest = useRef({ code, name, type, session, user, busy, changed })
+  latest.current = { code, name, type, session, user, busy, changed }
   const installed = !project || !!project.defeatscript
+  const starts = useRef(0)
+  const booting = useRef<Promise<boolean> | null>(null)
+  const signature = useRef<string | null>(null)
+  const checks = useRef(0)
 
   useEffect(() => {
-    localStorage.setItem(`${KEY}code`, code)
-    localStorage.setItem(`${KEY}name`, name)
-    localStorage.setItem(`${KEY}type`, type)
+    const t = setTimeout(() => {
+      save(`${KEY}code`, code)
+      save(`${KEY}name`, name)
+      save(`${KEY}type`, type)
+    }, 250)
+    return () => clearTimeout(t)
   }, [code, name, type])
 
   const note = useCallback((text: ReactNode, tone?: "danger") => {
     setTurns((t) => [...t, { id: ++ids.current, kind: "note", text, tone }])
   }, [])
 
+  const listing = useRef(0)
   const loadFiles = useCallback(async () => {
+    const id = ++listing.current
     const list = (await api.files().catch(() => [] as FileInfo[])).filter((f) => isProjectFile(f.path))
+    if (id !== listing.current) return
+    const next = list.map((f) => `${f.path}@${f.mtime}`).join("|")
+    if (signature.current !== null && signature.current !== next && latest.current.session) setChanged(true)
+    signature.current = next
     setFiles(list)
     const ds = list.filter((f) => f.path.endsWith(".ds"))
     const contents = await Promise.all(ds.map((f) => api.read(f.path).catch(() => "")))
+    if (id !== listing.current) return
     setSources(Object.fromEntries(ds.map((f, i) => [commandName(f.path), (contents[i] ?? "").trimEnd()])))
   }, [])
 
   const start = useCallback(
     async (reason?: string) => {
       const { code, name, type } = latest.current
+      const id = ++starts.current
       setStarting(true)
       try {
-        const id = name.trim()
+        const command = name.trim()
         const r = await api.sim.start({
           code,
           ...(type === ""
-            ? { name: id || "test" }
-            : { type, ...(type === "interactionCreate" && id ? { name: id } : {}) }),
+            ? { name: command || "test" }
+            : { type, ...(type === "interactionCreate" && command ? { name: command } : {}) }),
         })
+        if (id !== starts.current) return false
         epochCode.current.set(++epoch.current, code)
         seen.current = 0
         setSession({ ...r, code, name, type })
         setChanged(false)
+        latest.current.changed = false
         setUser((u) => u || r.world.author.name)
         if (reason) note(reason)
         return true
       } catch (err) {
+        if (id !== starts.current) return false
         note(
           /error\(s\)/.test(message(err))
             ? `Fix the errors in the editor first: ${message(err).replace(/^[^:]*: \d+ error\(s\):\s*/, "")}`
@@ -173,14 +192,17 @@ export function Playground() {
         )
         return false
       } finally {
-        setStarting(false)
+        if (id === starts.current) setStarting(false)
       }
     },
     [note],
   )
 
   useEffect(() => {
-    if (project?.defeatscript && !latest.current.session) void start()
+    if (!project?.defeatscript || latest.current.session || booting.current) return
+    booting.current = start().finally(() => {
+      booting.current = null
+    })
   }, [project?.defeatscript, start])
 
   useEffect(() => {
@@ -192,10 +214,10 @@ export function Playground() {
     if (m.type === "sim-trace") trace.push(m.event, String(epoch.current))
     else if (m.type === "sim-log")
       setLogs((l) => [...l.slice(-1999), { id: ++ids.current, line: m.line, at: Date.now() }])
+    else if (m.type === "reconnect") void loadFiles()
     else if (m.type === "file" && isProjectFile(m.path)) {
       clearTimeout(refresh.current)
       refresh.current = setTimeout(() => void loadFiles(), 200)
-      if (latest.current.session) setChanged(true)
     }
   })
 
@@ -205,14 +227,17 @@ export function Playground() {
       return
     }
     setChecked("checking")
+    const id = ++checks.current
     const timer = setTimeout(() => {
       api
         .check(code)
         .then((list) => {
+          if (id !== checks.current) return
           setErrors(list)
           setChecked("done")
         })
         .catch((e) => {
+          if (id !== checks.current) return
           setErrors([])
           setChecked(e instanceof ApiError && e.status === 409 ? "missing" : "failed")
         })
@@ -229,9 +254,20 @@ export function Playground() {
       last.current = action
       setBusy(true)
       try {
-        const { session, code, name, type } = latest.current
+        if (booting.current) await booting.current
+        const { session, code, name, type, changed } = latest.current
         const stale = !session || session.code !== code || session.name !== name || session.type !== type
-        if (stale && !(await start(session ? "Session reloaded with your edits" : undefined))) return
+        if (
+          (stale || changed) &&
+          !(await start(
+            session
+              ? stale
+                ? "Session reloaded with your edits"
+                : "Session reloaded with the changed files"
+              : undefined,
+          ))
+        )
+          return
         const who = latest.current.user
         const id = ++ids.current
         setTurns((t) => [...t, { id, kind: "turn", user: who, replies: [], ...action.turn }])
@@ -316,31 +352,36 @@ export function Playground() {
     }
   }
 
-  const actions = {
-    send,
-    reset: () => void reset(),
-    click: (c: DiscordComponent) => {
-      const target = c.custom_id ?? c.label ?? c.emoji?.name ?? ""
-      const label = c.label || c.emoji?.name || c.custom_id
-      void run({ turn: { input: `(clicks the ${label} button)` }, call: (u) => api.sim.click(target, u) })
-    },
-    pick: (c: DiscordComponent, values: string[]) => {
-      const labels = values.map((v) => c.options?.find((o) => (o.value ?? o.label) === v)?.label ?? nameOf(v))
-      void run({
-        turn: { input: `(picks ${labels.join(", ") || "nothing"})` },
-        call: (u) => api.sim.pick(c.custom_id ?? "", values, u),
-      })
-    },
-    submit: (m: Modal, values: ModalValues) => {
-      void run({
-        turn: { input: `(submits ${m.title})` },
-        call: (u) => api.sim.submit(values as Record<string, string>, m.custom_id, u),
-      })
-    },
-    fire: (event: string, data?: unknown) => {
-      void run({ turn: { event }, call: () => api.sim.event(event, data) })
-    },
-  }
+  const resetRef = useRef(reset)
+  resetRef.current = reset
+  const actions = useMemo(
+    () => ({
+      send,
+      reset: () => void resetRef.current(),
+      click: (c: DiscordComponent) => {
+        const target = c.custom_id ?? c.label ?? c.emoji?.name ?? ""
+        const label = c.label || c.emoji?.name || c.custom_id
+        void run({ turn: { input: `(clicks the ${label} button)` }, call: (u) => api.sim.click(target, u) })
+      },
+      pick: (c: DiscordComponent, values: string[]) => {
+        const labels = values.map((v) => c.options?.find((o) => (o.value ?? o.label) === v)?.label ?? nameOf(v))
+        void run({
+          turn: { input: `(picks ${labels.join(", ") || "nothing"})` },
+          call: (u) => api.sim.pick(c.custom_id ?? "", values, u),
+        })
+      },
+      submit: (m: Modal, values: ModalValues) => {
+        void run({
+          turn: { input: `(submits ${m.title})` },
+          call: (u) => api.sim.submit(values as Record<string, string>, m.custom_id, u),
+        })
+      },
+      fire: (event: string, data?: unknown) => {
+        void run({ turn: { event }, call: () => api.sim.event(event, data) })
+      },
+    }),
+    [send, run, nameOf],
+  )
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {

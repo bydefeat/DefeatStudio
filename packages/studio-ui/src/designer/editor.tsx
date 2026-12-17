@@ -33,9 +33,10 @@ import {
   useRef,
   useState,
 } from "react"
-import { cx, IconButton, Popover, Segmented, SplitPane, Switch } from "../components/ui"
+import { cx, hasLayers, IconButton, isEditable, Popover, Segmented, SplitPane, Switch } from "../components/ui"
 import { AddMenu, Block, ComponentList, EmbedEditor, embedSummary, List, MODAL_INPUTS, reveal, V2_TOP } from "./blocks"
 import { IdContext, IssueStore, IssuesContext, TextField } from "./fields"
+import { createHistory, type DocHistory, record, step } from "./history"
 import { create, EPHEMERAL, hexColor, label, nextId, put, SILENT, toClassic, toV2 } from "./model"
 import { PreviewPane } from "./preview"
 
@@ -365,43 +366,37 @@ function IssuesButton({ issues }: { issues: Issue[] }) {
   )
 }
 
-export function useHistory(doc: DesignerDoc, onChange: (doc: DesignerDoc) => void) {
-  const history = useRef<{ past: DesignerDoc[]; future: DesignerDoc[] }>({ past: [], future: [] })
+export function useHistory(doc: DesignerDoc, onChange: (doc: DesignerDoc) => void, shared?: DocHistory<DesignerDoc>) {
+  const [own] = useState(createHistory<DesignerDoc>)
+  const history = shared ?? own
   const [, render] = useReducer((n: number) => n + 1, 0)
-  const last = useRef(0)
   const current = useRef(doc)
   current.current = doc
   const change = useCallback(
     (next: DesignerDoc) => {
-      const h = history.current
-      const now = Date.now()
-      if (now - last.current > 500) h.past = [...h.past.slice(-199), current.current]
-      last.current = now
-      h.future = []
+      record(history, current.current, Date.now())
+      current.current = next
       onChange(next)
       render()
     },
-    [onChange],
+    [onChange, history],
   )
-  const step = useCallback(
-    (from: "past" | "future", to: "past" | "future") => {
-      const h = history.current
-      const target = h[from].at(-1)
-      if (!target) return
-      h[from] = h[from].slice(0, -1)
-      h[to] = [...h[to], current.current]
-      last.current = 0
+  const go = useCallback(
+    (direction: "undo" | "redo") => {
+      const target = step(history, direction, current.current)
+      if (target === undefined) return
+      current.current = target
       onChange(target)
       render()
     },
-    [onChange],
+    [onChange, history],
   )
   return {
     change,
-    undo: () => step("past", "future"),
-    redo: () => step("future", "past"),
-    canUndo: history.current.past.length > 0,
-    canRedo: history.current.future.length > 0,
+    undo: () => go("undo"),
+    redo: () => go("redo"),
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
   }
 }
 
@@ -411,14 +406,16 @@ export function MessageEditor({
   start,
   end,
   global,
+  history,
 }: {
   doc: DesignerDoc
   onChange: (doc: DesignerDoc) => void
   start?: ReactNode
   end?: ReactNode
   global?: boolean
+  history?: DocHistory<DesignerDoc>
 }) {
-  const { change, undo, redo, canUndo, canRedo } = useHistory(doc, onChange)
+  const { change, undo, redo, canUndo, canRedo } = useHistory(doc, onChange, history)
   const deferred = useDeferredValue(doc)
   const issues = useMemo(() => validateMessage(deferred), [deferred])
   const [store] = useState(() => new IssueStore())
@@ -435,11 +432,13 @@ export function MessageEditor({
       const k = e.key.toLowerCase()
       if (k !== "z" && k !== "y") return
       const target = e.target as Node
-      if (
-        !root.current?.contains(target) &&
-        !(global && (target === document.body || target === document.documentElement))
-      )
-        return
+      const loose =
+        global &&
+        target instanceof Element &&
+        !isEditable(target) &&
+        !hasLayers() &&
+        !target.closest('[role="dialog"], [role="menu"], [role="listbox"], .cm-editor')
+      if (!root.current?.contains(target) && !loose) return
       e.preventDefault()
       if (k === "y" || e.shiftKey) keys.current.redo()
       else keys.current.undo()

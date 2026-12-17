@@ -2,15 +2,11 @@ import type { TraceEvent } from "@bydefeat/defeatscript"
 import { ArrowDown, Check, Copy, KeyRound, Play, Search, Square, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { clock, lineCol, type TraceRun, TraceTree, useTraceRuns } from "../components/trace-tree"
-import { api, type LogLine } from "../lib/api"
+import { toast } from "../components/ui"
+import { api } from "../lib/api"
+import { botTrace, clearBotLines, type BotLine as Line, toggleBot, useBotLines, useBotState } from "../lib/bot"
 import { useProject } from "../lib/project"
 import { useServer } from "../lib/ws"
-
-type Line = LogLine & { id: number; at?: number }
-type State = { running: boolean; since?: number; code?: number | null; stopped?: number }
-
-const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, "g")
-const MAX_LINES = 5000
 
 const duration = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -60,6 +56,11 @@ function Logs({ lines, onClear }: { lines: Line[]; onClear: () => void }) {
   const [unread, setUnread] = useState(0)
   const box = useRef<HTMLDivElement>(null)
   const count = useRef(lines.length)
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1200)
+    return () => clearTimeout(t)
+  }, [copied])
   const shown = useMemo(() => {
     const q = query.toLowerCase()
     return q ? lines.filter((l) => l.line.toLowerCase().includes(q)) : lines
@@ -103,9 +104,10 @@ function Logs({ lines, onClear }: { lines: Line[]; onClear: () => void }) {
             type="button"
             disabled={!shown.length}
             onClick={() => {
-              void navigator.clipboard?.writeText(shown.map((l) => l.line).join("\n"))
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1200)
+              navigator.clipboard
+                ?.writeText(shown.map((l) => l.line).join("\n"))
+                .then(() => setCopied(true))
+                .catch(() => toast.error("Could not copy the logs"))
             }}
             className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
           >
@@ -175,25 +177,13 @@ function Logs({ lines, onClear }: { lines: Line[]; onClear: () => void }) {
 
 export function Bot() {
   const { project } = useProject()
-  const [state, setState] = useState<State>({ running: false })
-  const [lines, setLines] = useState<Line[]>([])
-  const [pending, setPending] = useState<"start" | "stop" | null>(null)
-  const [error, setError] = useState("")
+  const state = useBotState()
+  const lines = useBotLines()
+  const trace = useTraceRuns(botTrace)
   const [sources, setSources] = useState<Record<string, string | null>>({})
-  const trace = useTraceRuns()
-  const ids = useRef(0)
-  const stopping = useRef(false)
+  const requested = useRef(new Set<string>())
   const now = useNow(state.running)
-
-  useEffect(() => {
-    api.bot
-      .status()
-      .then((s) => {
-        setState((old) => ({ ...old, running: s.running, since: s.running ? old.since : undefined }))
-        setLines(s.logs.map((l) => ({ ...l, line: l.line.replace(ANSI, ""), id: ++ids.current })))
-      })
-      .catch((e: Error) => setError(e.message))
-  }, [])
+  const { pending, error } = state
 
   const root = project ? normalize(project.root).replace(/\/$/, "") : ""
   const relative = useCallback(
@@ -210,54 +200,24 @@ export function Bot() {
   )
 
   const load = useCallback((path: string) => {
-    setSources((s) => (path in s ? s : { ...s, [path]: null }))
+    requested.current.add(path)
     api
       .read(path)
       .then((content) => setSources((s) => ({ ...s, [path]: content.trimEnd() })))
       .catch(() => {})
   }, [])
 
-  useServer((m) => {
-    if (m.type === "log")
-      setLines((l) => [
-        ...(l.length >= MAX_LINES ? l.slice(-MAX_LINES + 1) : l),
-        { stream: m.stream, line: m.line.replace(ANSI, ""), id: ++ids.current, at: Date.now() },
-      ])
-    else if (m.type === "bot")
-      setState((old) =>
-        m.running
-          ? { running: true, since: old.running ? old.since : Date.now() }
-          : {
-              running: false,
-              code: stopping.current ? null : m.code,
-              stopped: old.running ? Date.now() : old.stopped,
-              since: old.since,
-            },
-      )
-    else if (m.type === "trace") {
-      trace.push(m.event)
-      const rel = relative(m.event.file)
-      if (rel?.startsWith("commands/") && rel.endsWith(".ds") && !(rel in sources)) load(rel)
-    } else if (m.type === "file" && m.path in sources) load(m.path)
-  })
-
-  const toggle = async () => {
-    setError("")
-    const stop = state.running
-    setPending(stop ? "stop" : "start")
-    stopping.current = stop
-    try {
-      if (stop) await api.bot.stop()
-      else {
-        setLines([])
-        await api.bot.start()
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setPending(null)
+  useEffect(() => {
+    for (const r of trace.runs) {
+      const rel = relative(r.file)
+      if (rel?.startsWith("commands/") && rel.endsWith(".ds") && !requested.current.has(rel)) load(rel)
     }
-  }
+  }, [trace.runs, relative, load])
+
+  useServer((m) => {
+    if (m.type === "file" && requested.current.has(m.path)) load(m.path)
+    else if (m.type === "reconnect") for (const path of requested.current) load(path)
+  })
 
   const where = useCallback(
     (e: TraceEvent) => {
@@ -316,7 +276,7 @@ export function Bot() {
         </div>
         <button
           type="button"
-          onClick={() => void toggle()}
+          onClick={() => void toggleBot()}
           disabled={!!pending}
           className={`flex h-8 items-center gap-2 rounded-md px-3.5 text-[13px] font-medium disabled:opacity-60 ${
             state.running
@@ -340,7 +300,7 @@ export function Bot() {
       <div className="grid min-h-0 flex-1 grid-rows-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-rows-1">
         <section className="flex min-h-0 flex-col border-b xl:border-r xl:border-b-0" aria-label="Logs">
           <div className="min-h-0 flex-1 bg-panel">
-            <Logs lines={lines} onClear={() => setLines([])} />
+            <Logs lines={lines} onClear={clearBotLines} />
           </div>
         </section>
         <section className="flex min-h-0 flex-col" aria-label="Trace">

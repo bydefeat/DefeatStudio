@@ -1,7 +1,8 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { chromium, type Page } from "playwright"
@@ -9,18 +10,15 @@ import { chromium, type Page } from "playwright"
 const UI_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const REPO = resolve(UI_DIR, "../..")
 const DEFEATSCRIPT = resolve(process.env.DEFEATSCRIPT_DIR ?? join(REPO, "../DefeatScript"))
-const GUIDES = resolve(
-  process.env.DEFEAT_GUIDES ?? join(REPO, "../../Web/React/defeat/apps/docs/reference/guides/defeatscript"),
-)
-const PORT = Number(process.env.E2E_PORT ?? 4803)
+let PORT = Number(process.env.E2E_PORT ?? 0)
 const SHOTS = process.env.E2E_SHOTS
-const BIN = join(UI_DIR, "node_modules/.bin", process.platform === "win32" ? "vite.exe" : "vite")
+const VITE = join(dirname(createRequire(import.meta.url).resolve("vite/package.json")), "bin/vite.js")
 
 type Reply = Record<string, unknown>
 type Example = { input: string; code: string; reply: Reply[] }
 
-const guide = (file: string, fn: string, index: number) =>
-  (JSON.parse(readFileSync(join(GUIDES, `${file}.json`), "utf8")) as Record<string, unknown[]>)[fn]?.[index] as Example
+const GUIDES = JSON.parse(readFileSync(join(UI_DIR, "e2e/guides.json"), "utf8")) as Record<string, Example>
+const guide = (file: string, fn: string, index: number) => GUIDES[`${file}/${fn}/${index}`] as Example
 
 const failures: string[] = []
 let passed = 0
@@ -89,7 +87,7 @@ const setup = () => {
 }
 
 const build = () => {
-  const r = spawnSync(BIN, ["build", "--outDir", ui, "--emptyOutDir", "--logLevel", "error"], {
+  const r = spawnSync("node", [VITE, "build", "--outDir", ui, "--emptyOutDir", "--logLevel", "error"], {
     cwd: UI_DIR,
     stdio: "inherit",
   })
@@ -98,11 +96,15 @@ const build = () => {
 
 const startServer = (cwd = project) =>
   new Promise<{ child: ChildProcess; url: string }>((done, fail) => {
-    const child = spawn("node", [join(DEFEATSCRIPT, "dist/cli.js"), "studio", "--no-open", "--port", String(PORT)], {
-      cwd,
-      env: { ...process.env, DEFEAT_STUDIO_UI: ui },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
+    const child = spawn(
+      "node",
+      [join(DEFEATSCRIPT, "dist/cli.js"), "studio", "--no-open", "--port", process.env.E2E_PORT ?? "0"],
+      {
+        cwd,
+        env: { ...process.env, DEFEAT_STUDIO_UI: ui },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    )
     let out = ""
     const timer = setTimeout(() => fail(new Error(`server did not start:\n${out}`)), 30000)
     const read = (b: Buffer) => {
@@ -110,7 +112,9 @@ const startServer = (cwd = project) =>
       const m = /http:\/\/127\.0\.0\.1:(\d+)\/\?t=[0-9a-f]+/.exec(out)
       if (m) {
         clearTimeout(timer)
-        if (Number(m[1]) !== PORT) fail(new Error(`port ${PORT} is busy, the server took ${m[1]}`))
+        if (process.env.E2E_PORT && Number(m[1]) !== PORT)
+          fail(new Error(`port ${PORT} is busy, the server took ${m[1]}`))
+        PORT = Number(m[1])
         done({ child, url: m[0] })
       }
     }
@@ -147,7 +151,11 @@ const choose = async (page: Page, label: string, option: string | RegExp) => {
 }
 
 const setTrigger = async (page: Page, type: string, name?: string) => {
-  await choose(page, "Trigger", type === "" ? "Prefix command" : type === "interactionCreate" ? "Interaction or slash command" : type)
+  await choose(
+    page,
+    "Trigger",
+    type === "" ? "Prefix command" : type === "interactionCreate" ? "Interaction or slash command" : type,
+  )
   if (name !== undefined) await page.getByLabel(type === "" ? "Command name" : "Custom ID or command name").fill(name)
 }
 
@@ -210,7 +218,7 @@ const playground = async (page: Page) => {
   const select = guide("component", "$addStringSelectMenu", 1)
   const menu = await example(page, "select", select)
   await lastTurn(page).getByRole("button", { name: "Pick a color" }).click()
-  const picked = await act(page, () => lastTurn(page).getByRole("button", { name: "Red" }).click())
+  const picked = await act(page, () => lastTurn(page).getByRole("option", { name: "Red" }).click())
   check(
     "select pick reply",
     isDeepStrictEqual(picked.slice(menu.length), [{ edited: true, content: "You chose red" }]),
@@ -247,7 +255,7 @@ const playground = async (page: Page) => {
   const getRows = page.locator("[data-run]").first().locator('[data-fn="$get"]')
   check("trace shows nested $get calls under $loop", (await getRows.count()) === 5, await getRows.count())
   const pad = async (l: ReturnType<Page["locator"]>) =>
-    Number.parseInt(await l.evaluate((e) => getComputedStyle(e).paddingLeft))
+    Number.parseInt(await l.evaluate((e) => getComputedStyle(e).paddingLeft), 10)
   check("nested rows are indented", (await pad(getRows.first())) > (await pad(loopRow)))
   await loopRow.click()
   const span = (await page.locator(".cm-trace-span").allTextContents()).join("")

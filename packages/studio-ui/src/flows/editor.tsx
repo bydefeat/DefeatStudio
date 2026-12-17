@@ -27,6 +27,7 @@ import { Button, cx, IconButton, type MenuItem, openContextMenu } from "../compo
 import { api, type CompiledFlow } from "../lib/api"
 import { useProject } from "../lib/project"
 import { go } from "../lib/route"
+import { load as loadKey, save as saveKey } from "../lib/storage"
 import { useServer } from "../lib/ws"
 import { type Anchor, Canvas, type CanvasTarget } from "./canvas"
 import { CodePanel } from "./code-panel"
@@ -44,7 +45,7 @@ import {
   triggerLabel,
   triggerSummary,
 } from "./graph"
-import { initial, reducer } from "./history"
+import { type History, initial, reducer } from "./history"
 import { Inspector } from "./inspector"
 import { layout } from "./layout"
 import { createNode, NodePicker, type Pick } from "./palette"
@@ -61,7 +62,12 @@ export interface EditorProps {
   doc: FlowDoc
   onRename: (doc: FlowDoc, to: string) => Promise<string | undefined>
   current: { doc?: FlowDoc }
+  cache: Map<string, History>
+  onDirty: (name: string, dirty: boolean) => void
 }
+
+const resume = (cached: History | undefined, loaded: FlowDoc): History =>
+  cached && cached.doc !== cached.clean ? cached : initial(loaded)
 
 export function Editor(props: EditorProps) {
   return (
@@ -122,8 +128,8 @@ function Status({ result, pending, error }: { result?: CompiledFlow; pending: bo
   )
 }
 
-function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
-  const [state, dispatch] = useReducer(reducer, loaded, initial)
+function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: EditorProps) {
+  const [state, dispatch] = useReducer(reducer, cache.get(name), (cached) => resume(cached, loaded))
   const { doc } = state
   current.doc = doc
   const flow = useReactFlow()
@@ -133,15 +139,22 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
   const [pending, setPending] = useState(true)
   const [compileError, setCompileError] = useState<string>()
   const [hot, setHot] = useState<string>()
-  const [palette, setPalette] = useState(() => localStorage.getItem("flows.palette") === "1")
-  const [showCode, setShowCode] = useState(() => localStorage.getItem("flows.code") === "1")
+  const [palette, setPalette] = useState(() => loadKey("flows.palette") === "1")
+  const [showCode, setShowCode] = useState(() => loadKey("flows.code") === "1")
   const [anchor, setAnchor] = useState<Anchor | null>(null)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<{ tone: "ok" | "warn" | "error"; text: ReactNode }>()
-  const [conflict, setConflict] = useState<FlowDoc | "deleted">()
+  const [conflict, setConflict] = useState<FlowDoc | "deleted" | undefined>(() => {
+    const cached = cache.get(name)
+    return cached && cached.doc !== cached.clean && JSON.stringify(loaded) !== cached.saved ? loaded : undefined
+  })
   const live = useRef({ doc, selected, state })
   live.current = { doc, selected, state }
   const dirty = doc !== state.clean
+  useEffect(() => {
+    cache.set(name, state)
+    onDirty(name, state.doc !== state.clean)
+  }, [cache, name, state, onDirty])
   const seq = useRef(0)
   const issued = useRef(0)
   const allocate = (count: number) => {
@@ -150,8 +163,8 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
     return ids
   }
 
-  useEffect(() => localStorage.setItem("flows.palette", palette ? "1" : "0"), [palette])
-  useEffect(() => localStorage.setItem("flows.code", showCode ? "1" : "0"), [showCode])
+  useEffect(() => saveKey("flows.palette", palette ? "1" : "0"), [palette])
+  useEffect(() => saveKey("flows.code", showCode ? "1" : "0"), [showCode])
 
   const shape = useMemo(() => JSON.stringify({ ...doc, nodes: doc.nodes.map(({ position: _, ...n }) => n) }), [doc])
   useEffect(() => {
@@ -195,9 +208,14 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
   }, [doc.nodes, selected])
 
   const inflight = useRef<Promise<unknown>>(null)
+  const queued = useRef(false)
   const writing = useRef<string>(null)
-  const save = useCallback(() => {
-    inflight.current ??= (async () => {
+  const save = useCallback((): Promise<unknown> => {
+    if (inflight.current) {
+      queued.current = true
+      return inflight.current
+    }
+    const run = (async () => {
       const snapshot = live.current.doc
       writing.current = JSON.stringify(snapshot)
       setSaving(true)
@@ -205,6 +223,7 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
         const r = await api.saveFlow(snapshot)
         dispatch({ type: "saved", doc: snapshot })
         if (live.current.doc === snapshot) setResult(r)
+        setConflict((c) => (c === "deleted" ? undefined : c))
         setNotice(
           r.errors.length
             ? {
@@ -218,14 +237,20 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
         )
         return r
       } catch (e) {
+        queued.current = false
         setNotice({ tone: "error", text: `Could not save: ${(e as Error).message}` })
       } finally {
         setSaving(false)
       }
-    })().finally(() => {
+    })()
+    inflight.current = run
+    return run.finally(() => {
       inflight.current = null
+      if (!queued.current) return
+      queued.current = false
+      const { state: s } = live.current
+      if (s.doc !== s.clean) return save()
     })
-    return inflight.current
   }, [])
 
   useEffect(() => {
@@ -235,12 +260,10 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
   }, [notice])
 
   const reads = useRef(0)
-  useServer((m) => {
-    if (m.type !== "file" || m.path !== flowPath(name)) return
-    if (m.kind === "delete") return setConflict("deleted")
+  const sync = useCallback(() => {
     const id = ++reads.current
     api
-      .read(m.path)
+      .read(flowPath(name))
       .then((text) => {
         if (id !== reads.current) return
         const disk = JSON.stringify(JSON.parse(text))
@@ -252,6 +275,18 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
         } else setConflict(JSON.parse(disk))
       })
       .catch(() => {})
+  }, [name])
+  useEffect(() => {
+    sync()
+  }, [sync])
+  useServer((m) => {
+    if (m.type === "reconnect") return sync()
+    if (m.type !== "file" || m.path !== flowPath(name)) return
+    if (m.kind === "delete") {
+      if (!inflight.current) setConflict("deleted")
+      return
+    }
+    sync()
   })
 
   const center = () => {
@@ -442,7 +477,7 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
   keys.current = { save, copy, pasteClip, add, center, duplicate }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector("[data-flow-dialog]")) return
+      if (document.querySelector('[data-flow-dialog], [aria-modal="true"]')) return
       const mod = e.ctrlKey || e.metaKey
       const k = e.key.toLowerCase()
       if (mod && k === "s") {
@@ -570,7 +605,7 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
                   {conflict === "deleted" ? (
                     <>
                       This flow was deleted on disk.
-                      <Button onClick={() => save().then(() => setConflict(undefined))}>Save it again</Button>
+                      <Button onClick={() => void save()}>Save it again</Button>
                     </>
                   ) : (
                     <>

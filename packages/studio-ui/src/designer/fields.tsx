@@ -1,4 +1,4 @@
-import { type CatalogFunction, catalog, findFunction, type Issue } from "@bydefeat/defeat.studio/core"
+import { type CatalogFunction, findFunction, getCatalog, type Issue } from "@bydefeat/defeat.studio/core"
 import { Braces, Search } from "lucide-react"
 import {
   createContext,
@@ -49,10 +49,7 @@ const EMPTY: string[] = []
 export const useErrors = (path: string) => {
   const store = use(IssuesContext)
   const joined = useSyncExternalStore(store.subscribe, () =>
-    store.issues
-      .filter((i) => i.path === path)
-      .map((i) => i.message)
-      .join("\n"),
+    [...new Set(store.issues.filter((i) => i.path === path).map((i) => i.message))].join("\n"),
   )
   return useMemo(() => (joined ? joined.split("\n") : EMPTY), [joined])
 }
@@ -82,18 +79,23 @@ const COMMON = [
 
 const snippet = (f: CatalogFunction) => (f.brackets === "required" ? `${f.name}[]` : f.name)
 
-let index: { f: CatalogFunction; name: string; description: string }[] | undefined
+let index: { source: CatalogFunction[]; list: { f: CatalogFunction; name: string; description: string }[] } | undefined
 
 export function search(query: string) {
   const q = query.trim().replace(/^\$/, "").toLowerCase()
   if (!q) return COMMON.map((n) => findFunction(n)).filter((f): f is CatalogFunction => !!f)
-  index ??= catalog.functions.map((f) => ({
-    f,
-    name: f.name.slice(1).toLowerCase(),
-    description: f.description.toLowerCase(),
-  }))
+  const functions = getCatalog().functions
+  if (index?.source !== functions)
+    index = {
+      source: functions,
+      list: functions.map((f) => ({
+        f,
+        name: f.name.slice(1).toLowerCase(),
+        description: f.description.toLowerCase(),
+      })),
+    }
   const hits: [number, CatalogFunction][] = []
-  for (const e of index) {
+  for (const e of index.list) {
     const s = e.name === q ? 0 : e.name.startsWith(q) ? 1 : e.name.includes(q) ? 2 : e.description.includes(q) ? 3 : 9
     if (s < 9) hits.push([s, e.f])
   }
@@ -139,7 +141,7 @@ export function VariablePicker({ onPick, onClose }: { onPick: (text: string) => 
             setActive(0)
           }}
           onKeyDown={key}
-          placeholder="Search 1,440 functions"
+          placeholder={`Search ${getCatalog().functions.length.toLocaleString("en-US")} functions`}
           aria-label="Search functions"
           aria-controls={id}
           aria-activedescendant={results[active] ? `${id}-${active}` : undefined}

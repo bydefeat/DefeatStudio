@@ -4,6 +4,7 @@
     "includes": [
       "packages/*/src/**",
       "packages/*/test/**",
+      "packages/*/e2e/**",
       "packages/*/*.json",
       "*.json",
       "!packages/studio/src/core/catalog.json"

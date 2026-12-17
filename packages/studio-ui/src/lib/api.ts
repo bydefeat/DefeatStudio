@@ -80,7 +80,7 @@ export const api = {
     stop: () => call<object>("POST", "/api/sim/stop", {}),
   },
   bot: {
-    status: () => call<{ running: boolean; logs: LogLine[] }>("GET", "/api/bot"),
+    status: () => call<{ running: boolean; startedAt?: number; logs: LogLine[] }>("GET", "/api/bot"),
     start: () => call<{ running: boolean }>("POST", "/api/bot/start", {}),
     stop: () => call<{ running: boolean }>("POST", "/api/bot/stop", {}),
   },

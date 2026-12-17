@@ -28,6 +28,7 @@ const METHODS: Record<string, (p: any) => Promise<unknown>> = {
       })),
     )
     await session?.close()
+    session = undefined
     sim ??= await createSim()
     session = await sim.session({
       DefeatScript,

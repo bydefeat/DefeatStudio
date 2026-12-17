@@ -322,6 +322,8 @@ describe("flow codegen", () => {
       ],
       [e("t", "v"), e("v", "w"), e("w", "a")],
     )
-    expect(compileFlow(f).code).toBe("$setUserVar[coins;1\\;2]\n$while[$get[x] < 3;$let[x;$sum[$get[x];1]]]\n$let[a;$authorID]")
+    expect(compileFlow(f).code).toBe(
+      "$setUserVar[coins;1\\;2]\n$while[$get[x] < 3;$let[x;$sum[$get[x];1]]]\n$let[a;$authorID]",
+    )
   })
 })

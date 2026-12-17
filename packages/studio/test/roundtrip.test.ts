@@ -4,7 +4,7 @@ import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
 import { isDeepStrictEqual } from "node:util"
 import { messageCode } from "../src/core/message"
-import { docOf, guideExamples } from "./helpers"
+import { docOf, GUIDES, guideExamples } from "./helpers"
 
 const MESSAGE_KEYS = new Set(["content", "embeds", "components", "flags"])
 const worker = (() => {
@@ -31,7 +31,7 @@ const connect = (child: ChildProcess) => {
     })
 }
 
-describe.skipIf(!worker || !existsSync(worker))("semantic round trip in the simulator", () => {
+describe.skipIf(!worker || !existsSync(worker) || !GUIDES)("semantic round trip in the simulator", () => {
   test(
     "guide message payloads come back unchanged",
     async () => {

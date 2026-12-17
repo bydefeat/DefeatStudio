@@ -3,7 +3,6 @@ import {
   Background,
   BackgroundVariant,
   type Connection,
-  Controls,
   type Dimensions,
   MarkerType,
   MiniMap,
@@ -11,10 +10,12 @@ import {
   type OnDelete,
   type OnEdgesChange,
   type OnNodesChange,
+  Panel,
   ReactFlow,
   useReactFlow,
   type XYPosition,
 } from "@xyflow/react"
+import { Maximize, Minus, Plus } from "lucide-react"
 import {
   type CSSProperties,
   type Dispatch,
@@ -25,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { IconButton } from "../components/ui"
 import { connect, edgeId, removeEdges, removeNodes } from "./graph"
 import { NODE_META } from "./meta"
 import {
@@ -343,13 +345,29 @@ export function Canvas(props: CanvasProps) {
           nodeColor={minimapColor}
           nodeStrokeWidth={0}
           style={MINIMAP_STYLE}
+          ariaLabel=""
           className="overflow-hidden rounded-lg! border bg-panel!"
         />
-        <Controls
-          showInteractive={false}
-          position="bottom-left"
-          className="overflow-hidden rounded-lg border shadow-none!"
-        />
+        <Panel position="bottom-left" className="flex flex-col overflow-hidden rounded-lg border bg-panel">
+          <IconButton
+            icon={Plus}
+            label="Zoom in"
+            className="rounded-none"
+            onClick={() => flow.zoomIn({ duration: 160 })}
+          />
+          <IconButton
+            icon={Minus}
+            label="Zoom out"
+            className="rounded-none border-t"
+            onClick={() => flow.zoomOut({ duration: 160 })}
+          />
+          <IconButton
+            icon={Maximize}
+            label="Fit view"
+            className="rounded-none border-t"
+            onClick={() => flow.fitView({ ...FIT, duration: 240 })}
+          />
+        </Panel>
       </ReactFlow>
     </CanvasActions>
   )

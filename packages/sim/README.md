@@ -53,7 +53,11 @@ await session.reset()
 await session.close()
 ```
 
-Every action waits until the bot is idle and resolves `{ replies }`: all replies since the session started or was reset. Users are world usernames (`alice` by default). Timers up to 10 simulated seconds run during an action; longer ones (collectors, long waits) stay pending.
+Every action waits until the bot is idle and resolves `{ replies }`: all replies since the session started or was reset. Users are world usernames (`alice` by default). Timers up to 10 simulated seconds run during an action; longer ones (collectors, long waits) stay pending. Sessions have no reply cap: the simulated clock only moves when timers run, so a session lifts DefeatScript's 50 requests per second global REST limit, which would otherwise stall a long session after about 50 replies.
+
+Commands and application commands may carry `path` (the file they come from). Trace events of a command get it as `file`; application commands get it even though DefeatScript loads them from a temporary folder. A sink (`trace` as a function, or `{ sink }`) receives `run` ids prefixed with a random tag per session and per `reset()`, so runs never repeat across sessions while replies stay deterministic.
+
+`sim.close()` closes every open session, the servers, sockets, fake Minecraft servers and pending timers, so the process can exit.
 
 ## Worker
 
@@ -66,7 +70,7 @@ child.send({ id: 1, method: "start", params: { root: process.cwd(), commands: [{
 child.on("message", (m) => console.log(m))
 ```
 
-Requests are `{ id, method, params }`, answers `{ id, result }` or `{ id, error }`. The worker also pushes `{ event: "trace", data }` and `{ event: "log", data }` (console output of the scripts). `start { root, commands, applicationCommands?, extensions? }` loads `@bydefeat/defeatscript` and the extensions from `root` and answers `{ world }`. Then `say { text, user? }`, `click { target, user? }`, `pick { customId, values, user? }`, `submit { values, customId?, user? }`, `slash { input, user? }`, `event { name, data? }` and `reset` answer `{ replies }`; `stop` closes everything and exits.
+Requests are `{ id, method, params }`, answers `{ id, result }` or `{ id, error }`. The worker also pushes `{ event: "trace", data }` and `{ event: "log", data }` (console output of the scripts). `start { root, commands, applicationCommands?, extensions? }` closes the previous session, loads `@bydefeat/defeatscript` and the extensions from `root` and answers `{ world }`; if it fails there is no session until the next successful `start`. Then `say { text, user? }`, `click { target, user? }`, `pick { customId, values, user? }`, `submit { values, customId?, user? }`, `slash { input, user? }`, `event { name, data? }` and `reset` answer `{ replies }`; `stop` closes everything and exits.
 
 ## License
 

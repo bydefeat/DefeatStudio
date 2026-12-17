@@ -114,3 +114,50 @@ test("separators", () => {
   expect(html).toMatch(/<hr class="[^"]*border-\(--dc-divider\)[^"]*my-2/)
   expect(html).toMatch(/<hr class="[^"]*border-transparent/)
 })
+
+test("timestamps follow the viewer's time zone unless one is given", () => {
+  const at = "2026-12-18T01:30:00.000Z"
+  const seconds = Date.parse(at) / 1000
+  const message = { content: `<t:${seconds}:t>`, embeds: [{ title: "T", timestamp: at }] }
+  const zoned = (timeZone?: string) =>
+    render(
+      <PreviewProvider timeZone={timeZone}>
+        <MessagePreview message={message} />
+      </PreviewProvider>,
+    )
+  const utc = zoned("UTC")
+  expect(utc).toContain("12/18/2026 1:30 AM")
+  expect(utc.match(/1:30 AM/g)).toHaveLength(2)
+  const tokyo = zoned("Asia/Tokyo")
+  expect(tokyo).toContain("12/18/2026 10:30 AM")
+  expect(tokyo.match(/10:30 AM/g)).toHaveLength(2)
+  const local = new Date(at)
+  const time = local.toLocaleString("en-US", { timeStyle: "short" })
+  expect(zoned()).toContain(`${local.toLocaleDateString("en-US")} ${time}`)
+})
+
+test("modal fields are labelled", () => {
+  const html = render(
+    <ModalPreview
+      modal={{
+        title: "Feedback",
+        components: [
+          {
+            type: 18,
+            label: "Your feedback",
+            description: "Be kind",
+            component: { type: 4, custom_id: "text", style: 2, required: true },
+          },
+          { type: 1, components: [{ type: 4, custom_id: "old", label: "Old style", style: 1 }] },
+        ],
+      }}
+      onSubmitModal={() => {}}
+    />,
+  )
+  const field = html.match(/<label id="[^"]+" for="([^"]+)"[^>]*>Your feedback/)?.[1]
+  expect(field).toBeString()
+  expect(html).toMatch(new RegExp(`<textarea id="${field}" name="text"[^>]*aria-describedby="${field}-description"`))
+  expect(html).toContain(`<div id="${field}-description"`)
+  const old = html.match(/<label for="([^"]+)"[^>]*>Old style/)?.[1]
+  expect(html).toMatch(new RegExp(`<input id="${old}"[^>]*name="old"`))
+})

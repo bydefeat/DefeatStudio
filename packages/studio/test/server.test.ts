@@ -61,7 +61,10 @@ type Msg = {
   kind?: string
   line?: string
   running?: boolean
-  event?: { id?: number }
+  startedAt?: number
+  code?: number | null
+  stopped?: boolean
+  event?: { id?: number; run?: string; command?: string; file?: string }
 }
 
 const nextMessage = (ws: WebSocket, match: (m: Msg) => boolean, ms = 5000) =>
@@ -101,7 +104,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await studio.close()
-  rmSync(root, { recursive: true, force: true })
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   rmSync(outside, { recursive: true, force: true })
 })
 
@@ -330,12 +333,20 @@ describe("bot process", () => {
     const ws = socket({ cookie, origin })
     await new Promise((r) => ws.once("open", r))
     const up = nextMessage(ws, (m) => m.type === "log" && m.line === "bot up", 20000)
+    const running = nextMessage(ws, (m) => m.type === "bot" && m.running === true)
+    const before = Date.now()
     expect((await api("/api/bot/start", { method: "POST" })).json).toEqual({ running: true })
+    const { startedAt } = await running
+    expect(startedAt).toBeGreaterThanOrEqual(before)
+    expect(startedAt).toBeLessThanOrEqual(Date.now())
     expect(await up).toEqual({ type: "log", stream: "stdout", line: "bot up" })
-    expect((await api("/api/bot")).json.logs).toContainEqual({ stream: "stdout", line: "bot up" })
+    const state = (await api("/api/bot")).json
+    expect(state.startedAt).toBe(startedAt)
+    expect(state.logs).toContainEqual({ stream: "stdout", line: "bot up" })
     const down = nextMessage(ws, (m) => m.type === "bot" && m.running === false, 10000)
     expect((await api("/api/bot/stop", { method: "POST" })).json).toEqual({ running: false })
-    expect(await down).toMatchObject({ type: "bot", running: false })
+    expect(await down).toEqual({ type: "bot", running: false, code: null, stopped: true })
+    expect((await api("/api/bot")).json.startedAt).toBeUndefined()
     ws.close()
   }, 30000)
 })
@@ -405,6 +416,13 @@ describe.skipIf(!worker)("simulator through the server", () => {
     }
     for (const flow of [roll, form])
       expect((await api("/api/flow", { method: "PUT", body: { flow } })).json.errors).toEqual([])
+    const ws = socket({ cookie, origin })
+    await new Promise((r) => ws.once("open", r))
+    const traces: NonNullable<Msg["event"]>[] = []
+    ws.on("message", (raw) => {
+      const m = JSON.parse(raw.toString()) as Msg
+      if (m.type === "sim-trace" && m.event) traces.push(m.event)
+    })
     const started = (await api("/api/sim/start", { method: "POST", body: { code: "Hello $username" } })).json
     expect(started.warnings).toEqual([])
     expect(started.world.guild.id).toBeString()
@@ -427,6 +445,18 @@ describe.skipIf(!worker)("simulator through the server", () => {
         components: [{ type: 18, label: "Name", component: { type: 4, custom_id: "n", style: 1, required: false } }],
       },
     })
+    await new Promise((r) => setTimeout(r, 200))
+    const fileOf = (command: string) => new Set(traces.filter((e) => e.command === command).map((e) => e.file))
+    expect(fileOf("test")).toEqual(new Set(["<playground>"]))
+    expect(fileOf("roll")).toEqual(new Set(["flows/roll.flow.json"]))
+    const failed = await api("/api/sim/start", { method: "POST", body: { code: "$nope" } })
+    expect(failed.status).toBe(500)
+    expect(failed.json.error).toContain("<playground>")
+    expect((await api("/api/sim/say", { method: "POST", body: { text: "!ping" } })).status).toBe(409)
+    expect((await api("/api/sim/start", { method: "POST", body: {} })).status).toBe(200)
+    expect(await say("!ping")).toEqual({ content: "Pong!" })
     expect((await api("/api/sim/stop", { method: "POST" })).status).toBe(200)
+    expect((await api("/api/sim/say", { method: "POST", body: { text: "!ping" } })).status).toBe(409)
+    ws.close()
   }, 60000)
 })

@@ -1,5 +1,11 @@
 import type { CatalogFunction } from "@bydefeat/defeat.studio/core"
-import { autocompletion, type CompletionContext, closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete"
+import {
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  closeBrackets,
+  closeBracketsKeymap,
+} from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { bracketMatching, indentOnInput } from "@codemirror/language"
 import { type Diagnostic, lintGutter, setDiagnostics } from "@codemirror/lint"
@@ -158,6 +164,11 @@ const theme = EditorView.theme({
     lineHeight: "1.65",
   },
   ".cm-content": { padding: "10px 0", caretColor: "var(--foreground)" },
+  ".cm-placeholder": {
+    color: "color-mix(in oklch, var(--muted-foreground) 58%, transparent)",
+    fontStyle: "italic",
+    fontWeight: "400",
+  },
   ".cm-line": { padding: "0 14px 0 10px" },
   ".cm-gutters": {
     backgroundColor: "transparent",
@@ -189,7 +200,6 @@ const theme = EditorView.theme({
     boxShadow: "inset 0 -2px 0 var(--cm-span-line)",
     borderRadius: "2px",
   },
-  ".cm-placeholder": { color: "var(--muted-foreground)" },
   ".cm-gutter-lint": { width: "14px" },
   ".cm-lint-marker": { width: "10px", height: "10px" },
   ".cm-lintRange-error": {
@@ -277,11 +287,25 @@ export function CodeEditor({
   const functions = useRef(new Map<string, CatalogFunction>())
   const handlers = useRef({ onChange, onCursor })
   handlers.current = { onChange, onCursor }
-  const initial = useRef({ value, readOnly, placeholder })
+  const initial = useRef({ value, readOnly, placeholder, errors, highlight })
+  initial.current = { value, readOnly, placeholder, errors, highlight }
   const editable = useRef(new Compartment())
+  const options = useRef<Completion[]>([])
+  const keptState = useRef<{ state: EditorState; scroll: number } | null>(null)
 
   useEffect(() => {
     functions.current = new Map((catalog?.functions ?? []).map((f) => [f.name.toLowerCase(), f]))
+    options.current = [...functions.current.values()].map((f) => ({
+      label: f.name.slice(1),
+      detail: f.usage.slice(f.name.length),
+      type: "function",
+      info: () => docNode(f),
+      apply: (v: EditorView, _c: unknown, start: number, end: number) => {
+        const insert = f.name.slice(1) + (f.brackets === "required" ? "[]" : "")
+        const cursor = start + f.name.length - (f.brackets === "required" ? 0 : 1)
+        v.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: cursor } })
+      },
+    }))
   }, [catalog])
 
   useEffect(() => {
@@ -290,21 +314,7 @@ export function CodeEditor({
       const word = ctx.matchBefore(/\$[!#]{0,2}\w*/)
       if (!word || (word.from === word.to && !ctx.explicit)) return null
       const from = word.from + (/^\$[!#]*/.exec(word.text)?.[0].length ?? 1)
-      return {
-        from,
-        validFor: /^\w*$/,
-        options: [...functions.current.values()].map((f) => ({
-          label: f.name.slice(1),
-          detail: f.usage.slice(f.name.length),
-          type: "function",
-          info: () => docNode(f),
-          apply: (v: EditorView, _c: unknown, start: number, end: number) => {
-            const insert = f.name.slice(1) + (f.brackets === "required" ? "[]" : "")
-            const cursor = start + f.name.length - (f.brackets === "required" ? 0 : 1)
-            v.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: cursor } })
-          },
-        })),
-      }
+      return { from, validFor: /^\w*$/, options: options.current }
     }
     const hover = hoverTooltip((v, pos) => {
       const line = v.state.doc.lineAt(pos)
@@ -318,41 +328,48 @@ export function CodeEditor({
       }
       return null
     })
+    const kept = keptState.current
+    keptState.current = null
     const v = new EditorView({
       parent: host.current as HTMLElement,
-      state: EditorState.create({
-        doc: initial.current.value,
-        extensions: [
-          lineNumbers(),
-          highlightActiveLineGutter(),
-          lintGutter(),
-          history(),
-          drawSelection(),
-          indentOnInput(),
-          bracketMatching(),
-          closeBrackets(),
-          highlightActiveLine(),
-          defeatscript,
-          autocompletion({ override: [complete], icons: false, activateOnTyping: true }),
-          hover,
-          spanField,
-          theme,
-          EditorView.lineWrapping,
-          initial.current.placeholder ? placeholderText(initial.current.placeholder) : [],
-          editable.current.of([
-            EditorState.readOnly.of(initial.current.readOnly),
-            EditorView.editable.of(!initial.current.readOnly),
-          ]),
-          keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
-          EditorView.updateListener.of((u) => {
-            if (u.docChanged) handlers.current.onChange?.(u.state.doc.toString())
-            if (u.selectionSet) handlers.current.onCursor?.(u.state.selection.main.head)
-          }),
-        ],
-      }),
+      state:
+        kept && kept.state.doc.toString() === initial.current.value
+          ? kept.state
+          : EditorState.create({
+              doc: initial.current.value,
+              extensions: [
+                lineNumbers(),
+                highlightActiveLineGutter(),
+                lintGutter(),
+                history(),
+                drawSelection(),
+                indentOnInput(),
+                bracketMatching(),
+                closeBrackets(),
+                highlightActiveLine(),
+                defeatscript,
+                autocompletion({ override: [complete], icons: false, activateOnTyping: true }),
+                hover,
+                spanField,
+                theme,
+                EditorView.lineWrapping,
+                initial.current.placeholder ? placeholderText(initial.current.placeholder) : [],
+                editable.current.of([
+                  EditorState.readOnly.of(initial.current.readOnly),
+                  EditorView.editable.of(!initial.current.readOnly),
+                ]),
+                keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+                EditorView.updateListener.of((u) => {
+                  if (u.docChanged) handlers.current.onChange?.(u.state.doc.toString())
+                  if (u.selectionSet) handlers.current.onCursor?.(u.state.selection.main.head)
+                }),
+              ],
+            }),
     })
     view.current = v
+    if (kept) requestAnimationFrame(() => v.scrollDOM.scrollTo({ top: kept.scroll }))
     return () => {
+      keptState.current = { state: v.state, scroll: v.scrollDOM.scrollTop }
       v.destroy()
       view.current = null
     }

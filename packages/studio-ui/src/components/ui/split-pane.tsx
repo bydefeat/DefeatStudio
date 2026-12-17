@@ -24,7 +24,10 @@ export function SplitPane({
 }) {
   const root = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState(() => {
-    const saved = storageKey ? Number(localStorage.getItem(storageKey)) : Number.NaN
+    let saved = Number.NaN
+    try {
+      if (storageKey) saved = Number(localStorage.getItem(storageKey))
+    } catch {}
     return Number.isFinite(saved) && saved > 0 ? saved : defaultSize
   })
   const [stacked, setStacked] = useState(false)
@@ -49,7 +52,9 @@ export function SplitPane({
   }
   const save = (value: number) => {
     setSize(value)
-    if (storageKey) localStorage.setItem(storageKey, String(Math.round(value * 10) / 10))
+    try {
+      if (storageKey) localStorage.setItem(storageKey, String(Math.round(value * 10) / 10))
+    } catch {}
   }
   return (
     <div

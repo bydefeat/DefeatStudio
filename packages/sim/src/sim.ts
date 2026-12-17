@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -83,7 +84,7 @@ export type Replies = { replies: Reply[] }
 export type SessionOptions = {
   DefeatScript: Record<string, any>
   commands: Record<string, unknown>[]
-  applicationCommands?: { data: Record<string, unknown>; code?: string; type?: string }[]
+  applicationCommands?: { data: Record<string, unknown>; code?: string; type?: string; path?: string }[]
   extensions?: Extension[]
   trace?: unknown
 }
@@ -1016,14 +1017,31 @@ const runExample: Sim["runExample"] = async (ex, { pkg, key, index, DefeatScript
 }
 
 const HORIZON = 10000
+const sessions = new Set<Session>()
+type Traced = { run: string; command: string; file?: string }
+const traceOf = (trace: unknown, slash: Map<unknown, string>, tag: () => string) => {
+  const settings = typeof trace === "function" ? { sink: trace } : (trace as { sink?: (e: Traced) => void } | undefined)
+  const sink = settings?.sink
+  if (!sink) return trace
+  return {
+    ...settings,
+    sink: (e: Traced) => sink({ ...e, run: `${tag()}-${e.run}`, file: e.file ?? slash.get(e.command) }),
+  }
+}
 const session = async (o: SessionOptions): Promise<Session> => {
   const code = [...o.commands, ...(o.applicationCommands ?? [])].map((c) => c.code ?? "").join("\n")
   const slashDir = o.applicationCommands?.length ? mkdtempSync(join(tmpdir(), "defeat-sim-slash-")) : undefined
   for (const [i, c] of (o.applicationCommands ?? []).entries())
     writeFileSync(join(slashDir as string, `${i}.mjs`), `export default ${JSON.stringify(c)}\n`)
+  const slashFiles = new Map(
+    (o.applicationCommands ?? []).flatMap((c) => (c.path ? [[c.data.name, c.path] as const] : [])),
+  )
+  let tag = ""
+  const trace = traceOf(o.trace, slashFiles, () => tag)
   let b: ReturnType<typeof boot>
   let run: Run
   const open = async () => {
+    tag = randomBytes(4).toString("hex")
     await fresh()
     const extensions = new Map<string, any>(
       (o.extensions ?? []).map((e) => [
@@ -1046,8 +1064,9 @@ const session = async (o: SessionOptions): Promise<Session> => {
       extensions,
       errors: [],
       applicationCommands: slashDir,
-      trace: o.trace,
+      trace,
     })
+    b.client.rest.globalLimit = Number.POSITIVE_INFINITY
     await b.start()
   }
   const replies = () => ({ replies: scrub(run.replies) })
@@ -1060,8 +1079,13 @@ const session = async (o: SessionOptions): Promise<Session> => {
   }
   const slashCode = (input: string) =>
     o.applicationCommands?.find((c) => c.data.name === input.slice(1).split(/\s+/)[0])?.code ?? code
-  await open()
-  return {
+  await open().catch((e) => {
+    b?.client.destroy()
+    ctx.cur = undefined
+    if (slashDir) rmSync(slashDir, { recursive: true, force: true })
+    throw e
+  })
+  const live: Session = {
     say: (text, user) => act(() => b.doStep({ input: text, user }, code)),
     click: (target, user) => act(() => b.interact(`(clicks ${target})`, code, { who: b.whoOf(user) })),
     pick: (customId, values, user) =>
@@ -1077,11 +1101,14 @@ const session = async (o: SessionOptions): Promise<Session> => {
       return replies()
     },
     close: async () => {
+      if (!sessions.delete(live)) return
       b.client.destroy()
-      ctx.cur = undefined
+      if (ctx.cur === run) ctx.cur = undefined
       if (slashDir) rmSync(slashDir, { recursive: true, force: true })
     },
   }
+  sessions.add(live)
+  return live
 }
 
 export const createSim = async (o: { files?: { dir: string; url: string } } = {}): Promise<Sim> => {
@@ -1128,11 +1155,13 @@ export const createSim = async (o: { files?: { dir: string; url: string } } = {}
     runExample,
     session,
     close: async () => {
+      for (const s of [...sessions]) await s.close()
       for (const ws of wss.clients) ws.terminate()
       wss.close()
       server.closeAllConnections()
       await new Promise((ok) => server.close(ok))
       await state.mc.stop()
+      resetEnv()
       globalThis.fetch = realFetch
       process.chdir(tmpdir())
       await rm(SANDBOX, { recursive: true, force: true }).catch(() => undefined)

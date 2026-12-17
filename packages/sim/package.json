@@ -38,6 +38,6 @@
     "@types/ws": "^8.18.2"
   },
   "peerDependencies": {
-    "@bydefeat/defeatscript": "^1.4.0"
+    "@bydefeat/defeatscript": "^1.5.2"
   }
 }

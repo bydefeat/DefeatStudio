@@ -35,7 +35,9 @@ const exited = (child: ChildProcess, ms: number) =>
 
 export class Bot {
   child?: ChildProcess
+  startedAt?: number
   logs: { stream: string; line: string }[] = []
+  private stopping?: ChildProcess
   private readonly root: string
   private readonly push: Push
 
@@ -65,27 +67,32 @@ export class Bot {
       windowsHide: true,
     })
     this.child = child
+    this.startedAt = Date.now()
     this.logs = []
     lines(child.stdout, (l) => this.log("stdout", l))
     lines(child.stderr, (l) => this.log("stderr", l))
     child.on("error", (e) => this.log("stderr", e.message))
     child.on("exit", (code) => {
-      if (this.child !== child) return
-      this.child = undefined
-      this.push({ type: "bot", running: false, code })
+      if (this.child === child) this.stopped(child, code)
     })
-    this.push({ type: "bot", running: true })
+    this.push({ type: "bot", running: true, startedAt: this.startedAt })
+  }
+
+  private stopped(child: ChildProcess, code: number | null) {
+    const stopped = this.stopping === child
+    this.child = undefined
+    this.startedAt = undefined
+    this.stopping = undefined
+    this.push({ type: "bot", running: false, code: stopped ? null : code, ...(stopped ? { stopped } : {}) })
   }
 
   async stop() {
     const child = this.child
     if (!child) return
+    this.stopping = child
     killTree(child)
     await exited(child, 5000)
-    if (this.child === child) {
-      this.child = undefined
-      this.push({ type: "bot", running: false, code: null })
-    }
+    if (this.child === child) this.stopped(child, null)
   }
 
   kill() {
@@ -97,6 +104,7 @@ type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; time
 
 export class SimWorker {
   child?: ChildProcess
+  ready = false
   private seq = 0
   private readonly pending = new Map<number, Pending>()
   private readonly root: string
@@ -124,7 +132,10 @@ export class SimWorker {
       else p.resolve(m.result)
     })
     child.on("exit", () => {
-      if (this.child === child) this.child = undefined
+      if (this.child === child) {
+        this.child = undefined
+        this.ready = false
+      }
       for (const [id, p] of this.pending) {
         clearTimeout(p.timer)
         p.reject(new Error("The simulator stopped"))
@@ -147,7 +158,15 @@ export class SimWorker {
     })
   }
 
+  async start(params: unknown) {
+    this.ready = false
+    const result = await this.call("start", params)
+    this.ready = true
+    return result
+  }
+
   async stop() {
+    this.ready = false
     const child = this.child
     if (!child) return
     await this.call("stop", {}, 5000).catch(() => {})

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { escapeText, messageCode } from "../src/core/message"
 import type { DesignerDoc, MessagePayload, ModalPayload } from "../src/core/types"
-import { docOf, errorsOf, guideExamples, runText } from "./helpers"
+import { docOf, errorsOf, GUIDES, guideExamples, runText } from "./helpers"
 
 const msg = (message: MessagePayload): DesignerDoc => ({ version: 1, kind: "message", name: "t", message })
 const modal = (m: ModalPayload): DesignerDoc => ({ version: 1, kind: "modal", name: "t", modal: m })
@@ -304,7 +304,7 @@ describe("messageCode", () => {
     expect(errorsOf(code)).toEqual([])
   })
 
-  test("every message payload in the docs guides compiles", () => {
+  test.skipIf(!GUIDES)("every message payload in the docs guides compiles", () => {
     let n = 0
     for (const ex of guideExamples()) {
       const reply = ex.reply?.[0]

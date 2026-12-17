@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { fork } from "node:child_process"
+import { fork, spawnSync } from "node:child_process"
 import { createRequire } from "node:module"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { createSim, type Session, type Sim } from "../src/index"
 
 const DEFEATSCRIPT = join(process.env.DEFEAT ?? join(import.meta.dir, "../../../.."), "DefeatScript")
@@ -31,19 +32,81 @@ test("say replies", async () => {
   expect(replies).toEqual([{ content: "Pong!" }])
 })
 
+type Event = { fn?: string; run: string; command: string; file?: string }
+
 test("trace sink and slash commands", async () => {
-  const events: { fn?: string }[] = []
+  const events: Event[] = []
   const traced = await sim.session({
     DefeatScript,
     commands: [],
-    applicationCommands: [{ data: { name: "hello", description: "Say hi" }, code: "Hello $username!" }],
-    trace: (e: { fn?: string }) => events.push(e),
+    applicationCommands: [
+      { data: { name: "hello", description: "Say hi" }, code: "Hello $username!", path: "slash/hello.js" },
+    ],
+    trace: (e: Event) => events.push(e),
   })
   const { replies } = await traced.slash("/hello", "bob")
   await traced.close()
   expect(replies).toEqual([{ content: "Hello bob!" }])
   expect(events.some((e) => e.fn === "$username")).toBe(true)
+  expect(events.every((e) => e.command === "hello" && e.file === "slash/hello.js")).toBe(true)
 })
+
+test("trace run ids differ across sessions while replies stay deterministic", async () => {
+  const runs: string[][] = []
+  const replies: unknown[] = []
+  for (let i = 0; i < 2; i++) {
+    const events: Event[] = []
+    const traced = await sim.session({
+      DefeatScript,
+      commands: [{ name: "roll", code: "$randomNumber[1;1000]", path: "commands/roll.ds" }],
+      trace: { sink: (e: Event) => events.push(e) },
+    })
+    replies.push((await traced.say("!roll")).replies)
+    replies.push((await traced.say("!roll")).replies)
+    await traced.close()
+    expect(events.every((e) => e.command === "roll" && e.file === "commands/roll.ds")).toBe(true)
+    runs.push([...new Set(events.map((e) => e.run))])
+  }
+  expect(runs[0]).toHaveLength(2)
+  expect(runs[1]).toHaveLength(2)
+  expect(runs[0]?.some((r) => runs[1]?.includes(r))).toBe(false)
+  expect(replies[0]).toEqual(replies[2] as unknown[])
+  expect(replies[1]).toEqual(replies[3] as unknown[])
+})
+
+test("long sessions keep recording replies", async () => {
+  await session.reset()
+  let count = 0
+  for (let i = 0; i < 120; i++) count = (await session.say("!ping")).replies.length
+  expect(count).toBe(120)
+}, 60000)
+
+test("close releases the event loop", () => {
+  const script = `
+    import { createRequire } from "node:module"
+    const { createSim } = await import(process.argv[1])
+    const DefeatScript = createRequire(import.meta.url)(process.argv[2])
+    const sim = await createSim()
+    const s = await sim.session({ DefeatScript, commands: [{ name: "w", code: "$wait[1h]Done" }] })
+    await s.say("!ping")
+    s.say("!w")
+    await sim.close()
+  `
+  const r = spawnSync(
+    "node",
+    [
+      "--input-type=module",
+      "-e",
+      script,
+      pathToFileURL(join(import.meta.dir, "../dist/index.js")).href,
+      join(DEFEATSCRIPT, "dist/index.js"),
+    ],
+    { timeout: 15000, encoding: "utf8" },
+  )
+  expect(r.error).toBeUndefined()
+  expect(r.stderr).toBe("")
+  expect(r.status).toBe(0)
+}, 20000)
 
 test("click round trip", async () => {
   await session.reset()

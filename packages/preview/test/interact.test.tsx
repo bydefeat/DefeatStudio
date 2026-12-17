@@ -61,3 +61,52 @@ test("buttons, selects and modals call back", async () => {
   expect(host.textContent).not.toContain("Form")
   await act(() => root.unmount())
 })
+
+test("selects and modals reset when their payload changes", async () => {
+  const { act } = await import("react")
+  const { createRoot } = await import("react-dom/client")
+  const { Messages } = await import("../src")
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const click = (el: Element | undefined | null) =>
+    act(() => {
+      el?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+  const byText = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
+  const select = (placeholder: string) => ({
+    components: [
+      {
+        type: 1,
+        components: [{ type: 3, custom_id: "pick", placeholder, options: [{ label: "Red", value: "r" }] }],
+      },
+    ],
+  })
+  const modal = (value: string) => ({
+    modal: {
+      title: "Form",
+      custom_id: "f",
+      components: [{ type: 18, label: "Name", component: { type: 4, custom_id: "name", value } }],
+    },
+  })
+  const show = (placeholder: string, value: string) =>
+    act(() =>
+      root.render(
+        <Messages replies={[select(placeholder), modal(value)]} onSelect={() => {}} onSubmitModal={() => {}} />,
+      ),
+    )
+  await show("Choose", "Bo")
+  await click(byText("Choose"))
+  await click(byText("Red"))
+  expect(byText("Red")?.textContent).toBe("Red")
+  await click(byText("Cancel"))
+  expect(host.querySelector("input")).toBeNull()
+  await show("Choose", "Bo")
+  expect(byText("Choose")).toBeUndefined()
+  expect(host.querySelector("input")).toBeNull()
+  await show("Choose again", "Al")
+  expect(byText("Choose again")).toBeDefined()
+  expect(host.querySelector("input")?.value).toBe("Al")
+  await act(() => root.unmount())
+})

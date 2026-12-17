@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      defeatscript-ref:
+        type: string
+        default: main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: DefeatStudio
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: DefeatStudio
+      - uses: ./DefeatStudio/.github/actions/checkout-defeatscript
+        with:
+          ref: ${{ inputs.defeatscript-ref || 'main' }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: DefeatScript
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run build
+      - run: bun run typecheck
+      - run: bun run test
+      - run: node packages/studio/test/smoke.mjs
+      - run: bunx playwright install --with-deps chromium
+        working-directory: DefeatStudio/packages/studio-ui
+      - run: bun run e2e
+        working-directory: DefeatStudio/packages/studio-ui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: |
+            DefeatStudio/packages/sim/dist
+            DefeatStudio/packages/preview/dist
+            DefeatStudio/packages/studio/dist

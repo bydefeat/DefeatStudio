@@ -2,10 +2,12 @@
   "name": "defeat-studio",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "build": "bun run --filter '@bydefeat/defeat.sim' build && bun run --filter '@bydefeat/defeat.preview' build && bun run --filter '@bydefeat/defeat.studio' build",
-    "test": "bun run --filter '*' test",
+    "build": "bun run --cwd packages/sim build && bun run --cwd packages/preview build && bun run --cwd packages/studio build && bun run --cwd packages/studio build:ui",
+    "test": "bun run --cwd packages/sim test && bun run --cwd packages/preview test && bun run --cwd packages/studio test && bun run --cwd packages/studio-ui test",
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "biome check ."
   },

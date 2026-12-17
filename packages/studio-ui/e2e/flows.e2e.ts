@@ -1,7 +1,8 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { FlowDoc, FlowNode } from "@bydefeat/defeat.studio/core"
 import { chromium, type Page } from "playwright"
@@ -10,12 +11,11 @@ import { TEMPLATES } from "../src/flows/templates"
 const UI_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const REPO = resolve(UI_DIR, "../..")
 const DEFEATSCRIPT = resolve(process.env.DEFEATSCRIPT_DIR ?? join(REPO, "../DefeatScript"))
-const PORT = Number(process.env.E2E_PORT ?? 4802)
+let PORT = Number(process.env.E2E_PORT ?? 0)
 const SHOTS = process.env.E2E_SHOTS
-const BIN = join(UI_DIR, "node_modules/.bin", process.platform === "win32" ? "vite.exe" : "vite")
+const VITE = join(dirname(createRequire(import.meta.url).resolve("vite/package.json")), "bin/vite.js")
 
 const failures: string[] = []
-const known: string[] = []
 let passed = 0
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (ok) {
@@ -50,7 +50,7 @@ const setup = () => {
 }
 
 const build = () => {
-  const r = spawnSync(BIN, ["build", "--outDir", ui, "--emptyOutDir", "--logLevel", "error"], {
+  const r = spawnSync("node", [VITE, "build", "--outDir", ui, "--emptyOutDir", "--logLevel", "error"], {
     cwd: UI_DIR,
     stdio: "inherit",
   })
@@ -59,11 +59,15 @@ const build = () => {
 
 const startServer = () =>
   new Promise<{ child: ChildProcess; url: string }>((done, fail) => {
-    const child = spawn("node", [join(DEFEATSCRIPT, "dist/cli.js"), "studio", "--no-open", "--port", String(PORT)], {
-      cwd: project,
-      env: { ...process.env, DEFEAT_STUDIO_UI: ui },
-      stdio: ["ignore", "pipe", "pipe"],
-    })
+    const child = spawn(
+      "node",
+      [join(DEFEATSCRIPT, "dist/cli.js"), "studio", "--no-open", "--port", process.env.E2E_PORT ?? "0"],
+      {
+        cwd: project,
+        env: { ...process.env, DEFEAT_STUDIO_UI: ui },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    )
     let out = ""
     const timer = setTimeout(() => fail(new Error(`server did not start:\n${out}`)), 30000)
     const read = (b: Buffer) => {
@@ -71,7 +75,9 @@ const startServer = () =>
       const m = /http:\/\/127\.0\.0\.1:(\d+)\/\?t=[0-9a-f]+/.exec(out)
       if (m) {
         clearTimeout(timer)
-        if (Number(m[1]) !== PORT) fail(new Error(`port ${PORT} is busy, the server took ${m[1]}`))
+        if (process.env.E2E_PORT && Number(m[1]) !== PORT)
+          fail(new Error(`port ${PORT} is busy, the server took ${m[1]}`))
+        PORT = Number(m[1])
         done({ child, url: m[0] })
       }
     }
@@ -105,7 +111,8 @@ const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `flows-${name}.png`) })
 }
 
-const readFlow = (name: string) => JSON.parse(readFileSync(join(project, "flows", `${name}.flow.json`), "utf8")) as FlowDoc
+const readFlow = (name: string) =>
+  JSON.parse(readFileSync(join(project, "flows", `${name}.flow.json`), "utf8")) as FlowDoc
 const node = (page: Page, id: string) => page.locator(`.react-flow__node[data-id="${id}"]`)
 const handle = (page: Page, id: string, port: string) =>
   page.locator(`.react-flow__handle[data-nodeid="${id}"][data-handleid="${port}"]`)
@@ -232,7 +239,10 @@ const editor = async (page: Page) => {
   check("unsaved changes are flagged", await page.getByText("Unsaved", { exact: true }).isVisible())
   await page.keyboard.press("ControlOrMeta+s")
   await page.keyboard.press("ControlOrMeta+s")
-  await page.getByText(/^Saved /).first().waitFor({ timeout: 15000 })
+  await page
+    .getByText(/^Saved /)
+    .first()
+    .waitFor({ timeout: 15000 })
   const saved = readFlow("e2e")
   check(
     "save writes the flow file",
@@ -293,7 +303,9 @@ const editor = async (page: Page) => {
   await page.keyboard.press("ControlOrMeta+z")
   await page.waitForTimeout(100)
   check("undo brings the wires back", (await edges(page)) === 2)
-  await page.locator(".react-flow__pane").click({ button: "right", position: { x: pane.width * 0.45, y: pane.height - 12 } })
+  await page
+    .locator(".react-flow__pane")
+    .click({ button: "right", position: { x: pane.width * 0.45, y: pane.height - 12 } })
   check("right-clicking the canvas opens our menu", await item("Add a node here").isVisible())
   await shot(page, "pane-menu")
   await item("Add a node here").click()
@@ -348,7 +360,7 @@ const SIM: Record<string, [Step, string][]> = {
   ],
   moderation: [
     [["slash", "/kick user:@charlie reason:spam"], "Member kicked"],
-    [["slash", "/kick user:@bob", "erin"], "Kick Members permission"],
+    [["slash", "/kick user:@alice", "bob"], "Kick Members permission"],
   ],
   "reaction-roles": [
     [["say", "!reaction-roles"], "Pick your roles"],
@@ -400,18 +412,7 @@ const templates = async () => {
       seen = r.replies.length
       if (!want) continue
       const ok = JSON.stringify(fresh).includes(want)
-      const label = `${t.id}: ${step[0]} ${JSON.stringify(step[1])} replies with "${want}"`
-      if (!ok && step[0] === "slash" && process.platform === "win32" && !fresh.length) {
-        known.push(label)
-        console.log(`  known ${label} (simulator cannot load slash commands on Windows)`)
-        continue
-      }
-      if (!ok && t.id === "shop" && step[0] === "pick" && known.some((k) => k.startsWith("shop:"))) {
-        known.push(label)
-        console.log(`  known ${label} (needs /shop first)`)
-        continue
-      }
-      check(label, ok, fresh)
+      check(`${t.id}: ${step[0]} ${JSON.stringify(step[1])} replies with "${want}"`, ok, fresh)
     }
   }
 }
@@ -426,7 +427,12 @@ const perf = async (page: Page) => {
     list.push(
       (i % 2
         ? { id: `n${i}`, type: "code", position, data: { code: `$let[v${i};$math[${i} * 2]]` } }
-        : { id: `n${i}`, type: "call", position, data: { fn: "$setUserVar", args: ["xp", `$math[${i}+1]`] } }) as FlowNode,
+        : {
+            id: `n${i}`,
+            type: "call",
+            position,
+            data: { fn: "$setUserVar", args: ["xp", `$math[${i}+1]`] },
+          }) as FlowNode,
     )
     links.push({ from: i === 1 ? "trigger" : `n${i - 1}`, port: "next", to: `n${i}` })
   }
@@ -468,12 +474,18 @@ const perf = async (page: Page) => {
     const at = (q: number) => +(sorted[Math.floor(sorted.length * q)] ?? 0).toFixed(1)
     return { median: at(0.5), p95: at(0.95), frames: r.f.length, longest: Math.round(Math.max(0, ...r.lt)) }
   }
-  const attempt = async (name: string, ok: (m: Awaited<ReturnType<typeof measure>>) => boolean, act: () => Promise<void>) => {
+  const attempt = async (
+    name: string,
+    ok: (m: Awaited<ReturnType<typeof measure>>) => boolean,
+    act: () => Promise<void>,
+  ) => {
     const runs = []
     for (let i = 0; i < 3; i++) {
       const m = await measure(act)
       runs.push(m)
-      console.log(`       ${name}: median ${m.median} ms, p95 ${m.p95} ms, ${m.frames} frames, longest task ${m.longest} ms`)
+      console.log(
+        `       ${name}: median ${m.median} ms, p95 ${m.p95} ms, ${m.frames} frames, longest task ${m.longest} ms`,
+      )
       if (ok(m)) break
     }
     return runs
@@ -488,7 +500,9 @@ const perf = async (page: Page) => {
             r.right < 1000 &&
             r.top > 80 &&
             r.bottom < 800 &&
-            document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(20, r.height / 3))?.closest(".react-flow__node") === e
+            document
+              .elementFromPoint(r.left + r.width / 2, r.top + Math.min(20, r.height / 3))
+              ?.closest(".react-flow__node") === e
           )
         })?.dataset.id,
     )
@@ -502,7 +516,10 @@ const perf = async (page: Page) => {
     await page.mouse.down()
     const t0 = Date.now()
     for (let k = 0; Date.now() - t0 < 2000; k++) {
-      await page.mouse.move(box.x + box.width / 2 + Math.sin(k / 10) * 160, box.y + Math.min(20, box.height / 3) + Math.cos(k / 10) * 100)
+      await page.mouse.move(
+        box.x + box.width / 2 + Math.sin(k / 10) * 160,
+        box.y + Math.min(20, box.height / 3) + Math.cos(k / 10) * 100,
+      )
       await page.waitForTimeout(8)
     }
     await page.mouse.up()
@@ -511,15 +528,12 @@ const perf = async (page: Page) => {
 
   const p = (await page.locator(".react-flow__pane").boundingBox()) ?? { x: 0, y: 0, width: 800, height: 600 }
   const pan = await attempt("pan", smooth, async () => {
-    const spot = await page.evaluate(
-      ({ x, y, width, height }) => {
-        for (let gy = y + height - 40; gy > y + 40; gy -= 23)
-          for (let gx = x + 40; gx < x + width - 200; gx += 37)
-            if (document.elementFromPoint(gx, gy)?.classList.contains("react-flow__pane")) return { x: gx, y: gy }
-        return null
-      },
-      p,
-    )
+    const spot = await page.evaluate(({ x, y, width, height }) => {
+      for (let gy = y + height - 40; gy > y + 40; gy -= 23)
+        for (let gx = x + 40; gx < x + width - 200; gx += 37)
+          if (document.elementFromPoint(gx, gy)?.classList.contains("react-flow__pane")) return { x: gx, y: gy }
+      return null
+    }, p)
     if (!spot) throw new Error("no empty canvas spot to pan from")
     await page.mouse.move(spot.x, spot.y)
     await page.mouse.down()
@@ -596,6 +610,6 @@ try {
     console.log(`could not remove ${tmp}: ${(e as Error).message}`)
   }
 }
-console.log(`\n${passed} passed, ${failures.length} failed${known.length ? `, ${known.length} known simulator gaps` : ""}`)
+console.log(`\n${passed} passed, ${failures.length} failed`)
 if (failures.length) code = 1
 process.exit(code)

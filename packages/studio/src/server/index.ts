@@ -31,7 +31,9 @@ const VERSION = (() => {
   }
 })()
 
-const UI = process.env.DEFEAT_STUDIO_UI ? resolve(process.env.DEFEAT_STUDIO_UI) : fileURLToPath(new URL("../ui/", import.meta.url))
+const UI = process.env.DEFEAT_STUDIO_UI
+  ? resolve(process.env.DEFEAT_STUDIO_UI)
+  : fileURLToPath(new URL("../ui/", import.meta.url))
 const MAX_BODY = 5 * 1024 * 1024
 const SIM_METHODS = new Set(["say", "click", "pick", "submit", "slash", "event", "reset"])
 const MIME: Record<string, string> = {
@@ -189,7 +191,7 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
       case "DELETE /api/flow":
         return json(res, 200, await project.deleteFlow(q("name")))
       case "GET /api/bot":
-        return json(res, 200, { running: bot.running, logs: bot.logs })
+        return json(res, 200, { running: bot.running, startedAt: bot.startedAt, logs: bot.logs })
       case "POST /api/bot/start":
         bot.start()
         return json(res, 200, { running: bot.running })
@@ -207,7 +209,7 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
               }
             : undefined,
         )
-        const result = (await sim.call("start", {
+        const result = (await sim.start({
           root: project.root,
           commands,
           applicationCommands,
@@ -221,7 +223,7 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
     }
     const method = url.pathname.startsWith("/api/sim/") ? url.pathname.slice(9) : ""
     if (req.method === "POST" && SIM_METHODS.has(method)) {
-      if (!sim.child) throw new HttpError(409, "Start the simulator first")
+      if (!sim.ready) throw new HttpError(409, "Start the simulator first")
       return json(res, 200, await sim.call(method, await body(req)))
     }
     throw new HttpError(404, "Unknown API route")
@@ -292,7 +294,7 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
       clients.add(ws)
       ws.on("close", () => clients.delete(ws))
       ws.on("error", () => clients.delete(ws))
-      ws.send(JSON.stringify({ type: "bot", running: bot.running }))
+      ws.send(JSON.stringify({ type: "bot", running: bot.running, startedAt: bot.startedAt }))
     })
   })
 

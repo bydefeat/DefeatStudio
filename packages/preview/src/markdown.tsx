@@ -25,11 +25,20 @@ const UNITS = [
   ["second", 1],
 ] as const
 
-export function formatTime(date: Date, style = "f") {
-  if (style !== "R") return date.toLocaleString("en-US", { ...FORMATS[style], timeZone: "UTC" })
+export function formatTime(date: Date, style = "f", timeZone?: string) {
+  if (style !== "R") return date.toLocaleString("en-US", { ...FORMATS[style], timeZone })
   const diff = (date.getTime() - Date.now()) / 1000
   const [unit, size] = UNITS.find(([, s]) => Math.abs(diff) >= s) ?? UNITS[5]
   return new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(Math.round(diff / size), unit)
+}
+
+function Time({ at, style }: { at: number; style?: string }) {
+  const { timeZone } = usePreview()
+  return (
+    <span suppressHydrationWarning className="rounded-[3px] bg-(--dc-chip) px-0.5">
+      {formatTime(new Date(at), style, timeZone)}
+    </span>
+  )
 }
 
 export function Emoji({ emoji: { id, name, animated } }: { emoji: EmojiData }) {
@@ -130,14 +139,7 @@ const RULES: Rule[] = [
     ),
   ],
   [/^<(a?):(\w+):(\d+)>/, (m, k) => <Emoji key={k} emoji={{ id: m[3], name: m[2], animated: !!m[1] }} />],
-  [
-    /^<t:(-?\d+)(?::([tTdDfFRsS]))?>/,
-    (m, k) => (
-      <span key={k} suppressHydrationWarning className="rounded-[3px] bg-(--dc-chip) px-0.5">
-        {formatTime(new Date(Number(m[1]) * 1000), m[2])}
-      </span>
-    ),
-  ],
+  [/^<t:(-?\d+)(?::([tTdDfFRsS]))?>/, (m, k) => <Time key={k} at={Number(m[1]) * 1000} style={m[2]} />],
   [
     /^@(everyone|here)\b/,
     (m, k) => (

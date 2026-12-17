@@ -33,12 +33,20 @@ function NewFlow({
   taken,
   onCreate,
   onTemplates,
+  request,
 }: {
   taken: Set<string>
   onCreate: (kind: Trigger["kind"], name: string) => Promise<string | undefined>
   onTemplates: () => void
+  request?: number
 }) {
   const [open, setOpen] = useState(false)
+  const [handled, setHandled] = useState(request)
+  if (request !== handled) {
+    setHandled(request)
+    if (request) setOpen(true)
+  }
+  const [submitting, setSubmitting] = useState(false)
   const [kind, setKind] = useState<Trigger["kind"]>()
   const [name, setName] = useState("")
   const [error, setError] = useState<string>()
@@ -60,7 +68,11 @@ function NewFlow({
               e.preventDefault()
               if (!FLOW_NAME.test(name)) return setError("Use 1-64 letters, digits, - or _")
               if (taken.has(name)) return setError("A flow with this name already exists")
-              onCreate(kind, name).then((err) => (err ? setError(err) : close()))
+              if (submitting) return
+              setSubmitting(true)
+              onCreate(kind, name)
+                .then((err) => (err ? setError(err) : close()))
+                .finally(() => setSubmitting(false))
             }}
           >
             <button
@@ -86,7 +98,7 @@ function NewFlow({
                 {error ?? "Also the name of the generated file."}
               </span>
             </label>
-            <Button type="submit" variant="brand">
+            <Button type="submit" variant="brand" disabled={submitting}>
               Create flow
             </Button>
           </form>
@@ -140,6 +152,7 @@ function NewFlow({
 function Row({
   entry,
   active,
+  dirty,
   taken,
   onOpen,
   onRename,
@@ -148,6 +161,7 @@ function Row({
 }: {
   entry: Entry
   active: boolean
+  dirty: boolean
   taken: Set<string>
   onOpen: () => void
   onRename: (to: string) => Promise<string | undefined>
@@ -221,7 +235,14 @@ function Row({
       >
         <Icon className={cx("size-3.5 shrink-0", active ? "text-brand" : "text-muted-foreground")} />
         <span className="grid min-w-0">
-          <span className="truncate text-[12.5px] font-medium">{entry.name}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[12.5px] font-medium">{entry.name}</span>
+            {dirty && (
+              <span className="size-1.5 shrink-0 rounded-full bg-brand" data-tip="Unsaved changes">
+                <span className="sr-only">Unsaved changes</span>
+              </span>
+            )}
+          </span>
           <span className={cx("truncate text-[11.5px]", entry.broken ? "text-danger" : "text-muted-foreground")}>
             {entry.broken ? "Cannot be read" : triggerSummary(entry.trigger)}
           </span>
@@ -243,6 +264,8 @@ function Row({
 export function Sidebar({
   entries,
   active,
+  dirty,
+  request,
   onOpen,
   onCreate,
   onTemplates,
@@ -252,6 +275,8 @@ export function Sidebar({
 }: {
   entries?: Entry[]
   active?: string
+  dirty: Set<string>
+  request?: number
   onOpen: (name: string) => void
   onCreate: (kind: Trigger["kind"], name: string) => Promise<string | undefined>
   onTemplates: () => void
@@ -264,7 +289,7 @@ export function Sidebar({
     <aside className="flex w-60 shrink-0 flex-col border-r bg-panel" aria-label="Flows">
       <div className="flex h-11 shrink-0 items-center justify-between border-b pr-2 pl-3">
         <h2 className="text-[13px] font-semibold">Flows</h2>
-        <NewFlow taken={taken} onCreate={onCreate} onTemplates={onTemplates} />
+        <NewFlow taken={taken} onCreate={onCreate} onTemplates={onTemplates} request={request} />
       </div>
       <nav className="grid min-h-0 flex-1 content-start gap-0.5 overflow-y-auto p-2">
         {entries?.map((e) => (
@@ -272,6 +297,7 @@ export function Sidebar({
             key={e.name}
             entry={e}
             active={e.name === active}
+            dirty={dirty.has(e.name)}
             taken={taken}
             onOpen={() => onOpen(e.name)}
             onRename={(to) => onRename(e.name, to)}

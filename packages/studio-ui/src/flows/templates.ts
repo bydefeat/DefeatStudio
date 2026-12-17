@@ -269,7 +269,7 @@ export const TEMPLATES: Template[] = [
     id: "moderation",
     title: "Moderation",
     description: "/kick removes a member, only for people with the Kick Members permission.",
-    hint: "Run /kick user:@charlie reason:spam, then try it as erin.",
+    hint: "Run /kick user:@charlie reason:spam, then try it as bob.",
     flows: [
       build(
         "kick",

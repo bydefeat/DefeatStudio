@@ -16,6 +16,7 @@ export class HttpError extends Error {
 }
 
 export const DIRS = ["flows", "messages", "commands", "slash"]
+const PLAYGROUND = "<playground>"
 const NOT_EXTENSIONS = new Set([
   "@bydefeat/defeatscript",
   "@bydefeat/defeat.studio",
@@ -263,8 +264,8 @@ export class Project {
         if (!r.file) continue
         flowOutputs.add(r.file.path)
         const value = JSON.parse(r.file.content.replace(/^export default /, ""))
-        if (r.file.path.startsWith("slash/")) applicationCommands.push(value)
-        else commands.push(value)
+        if (r.file.path.startsWith("slash/")) applicationCommands.push({ ...value, path: f.path })
+        else commands.push({ ...value, path: f.path })
       } catch (e) {
         warnings.push(`${f.path}: ${e instanceof Error ? e.message : String(e)}`)
       }
@@ -275,7 +276,7 @@ export class Project {
       if (top !== "commands" && top !== "slash") continue
       try {
         if (top === "commands" && f.path.endsWith(".ds")) {
-          commands.push({ name: basename(f.path, ".ds"), code: (await this.read(f.path)).trimEnd() })
+          commands.push({ name: basename(f.path, ".ds"), code: (await this.read(f.path)).trimEnd(), path: f.path })
           continue
         }
         if (!/\.(m?js|ts)$/.test(f.path) || f.path.endsWith(".d.ts")) continue
@@ -283,8 +284,9 @@ export class Project {
         const mod = (await import(url)) as { default?: unknown }
         for (const c of [mod.default].flat()) {
           if (!c || typeof c !== "object") continue
-          if (top === "slash") applicationCommands.push(JSON.parse(JSON.stringify(c)))
-          else commands.push(JSON.parse(JSON.stringify(c)))
+          const command = { ...JSON.parse(JSON.stringify(c)), path: f.path }
+          if (top === "slash") applicationCommands.push(command)
+          else commands.push(command)
         }
       } catch (e) {
         warnings.push(`${f.path}: ${e instanceof Error ? e.message : String(e)}`)
@@ -292,7 +294,12 @@ export class Project {
     }
     if (typeof adhoc?.code === "string") {
       const name = adhoc.name ?? (adhoc.type ? undefined : "test")
-      commands.push({ ...(name ? { name } : {}), ...(adhoc.type ? { type: adhoc.type } : {}), code: adhoc.code })
+      commands.push({
+        ...(name ? { name } : {}),
+        ...(adhoc.type ? { type: adhoc.type } : {}),
+        code: adhoc.code,
+        path: PLAYGROUND,
+      })
     }
     const extensions = this.extensions()
       .map((e) => e.name)

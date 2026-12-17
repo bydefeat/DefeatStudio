@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import * as DS from "@bydefeat/defeatscript"
 import type { DesignerDoc, MessagePayload, ModalPayload } from "../src/core/types"
@@ -17,7 +17,10 @@ export const errorsOf = (code: string) => {
 
 export const runText = async (code: string) => DS.run(DS.compile(code, registry()))
 
-export const GUIDES = "b:/Development/Web/React/defeat/apps/docs/reference/guides"
+const guides =
+  process.env.DEFEAT_DOCS_GUIDES ?? join(import.meta.dir, "../../../../../Web/React/defeat/apps/docs/reference/guides")
+
+export const GUIDES = existsSync(guides) ? guides : undefined
 
 export type GuideExample = {
   file: string
@@ -45,7 +48,7 @@ export function guideExamples(): GuideExample[] {
       else scan(JSON.parse(readFileSync(p, "utf8")), p)
     }
   }
-  walk(GUIDES)
+  if (GUIDES) walk(GUIDES)
   return out
 }
 

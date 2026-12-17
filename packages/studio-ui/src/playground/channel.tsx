@@ -9,7 +9,7 @@ import {
   type World,
 } from "@bydefeat/defeat.preview"
 import { Braces, Copy, CornerDownLeft, Hash, RotateCcw, SendHorizontal, Zap } from "lucide-react"
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { type MenuItem, Select, toast, useContextMenu } from "../components/ui"
 import { EventMenu } from "./events"
 
@@ -124,7 +124,7 @@ function TurnView({ turn, world, actions }: { turn: Turn; world: World; actions:
   )
 }
 
-export function Channel(props: ChannelProps) {
+export const Channel = memo(function Channel(props: ChannelProps) {
   const { world, turns, user, setUser, busy, disabled, hint, history } = props
   const [text, setText] = useState("")
   const [recall, setRecall] = useState(-1)
@@ -272,4 +272,4 @@ export function Channel(props: ChannelProps) {
       </div>
     </div>
   )
-}
+})

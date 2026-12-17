@@ -1,12 +1,15 @@
 import type { FlowDoc, Trigger } from "@bydefeat/defeat.studio/core"
-import { CircleAlert, LayoutTemplate, X } from "lucide-react"
+import { CircleAlert, LoaderCircle, Workflow } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { IconButton } from "../components/ui"
+import { Dialog, toast } from "../components/ui"
 import { api } from "../lib/api"
+import { setDirty } from "../lib/dirty"
+import { consume, useIntent } from "../lib/intent"
 import { go } from "../lib/route"
 import { useServer } from "../lib/ws"
 import { Editor } from "./editor"
 import { FLOW_NAME, flowPath, nameOf } from "./graph"
+import type { History } from "./history"
 import { type Entry, Sidebar, TemplateGallery, uniqueName } from "./sidebar"
 import { BLANK_TRIGGERS, blankFlow, type Template } from "./templates"
 
@@ -23,32 +26,61 @@ export function Flows({ file }: { file?: string }) {
   const [loaded, setLoaded] = useState<{ name: string; doc?: FlowDoc; error?: string }>()
   const [gallery, setGallery] = useState(false)
   const [busy, setBusy] = useState<string>()
+  const [dirty, setDirtySet] = useState<Set<string>>(() => new Set())
+  const [newRequest, setNewRequest] = useState<number>()
   const current = useRef<{ doc?: FlowDoc }>({})
+  const cache = useRef(new Map<string, History>())
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const triggers = useRef(new Map<string, { mtime: number; entry: Entry }>())
+  const listing = useRef(0)
+  const autoOpened = useRef(false)
+  const intent = useIntent()
 
   const refresh = useCallback(async () => {
+    const id = ++listing.current
     const files = (await api.files("flows").catch(() => [])).filter((f) => /^flows\/[\w-]+\.flow\.json$/.test(f.path))
     const list = await Promise.all(
       files.map(async (f): Promise<Entry> => {
+        const cached = triggers.current.get(f.path)
+        if (cached && cached.mtime === f.mtime) return cached.entry
         const n = nameOf(f.path)
+        let entry: Entry
         try {
-          return { name: n, trigger: (await readFlow(n)).trigger }
+          entry = { name: n, trigger: (await readFlow(n)).trigger }
         } catch {
-          return { name: n, broken: true }
+          entry = { name: n, broken: true }
         }
+        triggers.current.set(f.path, { mtime: f.mtime, entry })
+        return entry
       }),
     )
-    setEntries(list)
+    if (id === listing.current) setEntries(list)
     return list
   }, [])
 
   useEffect(() => {
-    refresh().then((list) => {
-      if (!file && list[0]) go("flows", list[0].name)
-    })
-  }, [refresh, file])
+    void refresh()
+  }, [refresh])
+
+  useEffect(() => {
+    if (autoOpened.current || !entries) return
+    autoOpened.current = true
+    if (!file && entries[0]) go("flows", entries[0].name)
+  }, [entries, file])
+
+  useEffect(() => {
+    if (!intent) return
+    if (intent.type === "new-flow") {
+      consume(intent.id)
+      setNewRequest(intent.id)
+    } else if (intent.type === "flow-templates") {
+      consume(intent.id)
+      setGallery(true)
+    }
+  }, [intent])
 
   useServer((m) => {
+    if (m.type === "reconnect") return void refresh()
     if (m.type !== "file" || !m.path.startsWith("flows/")) return
     clearTimeout(timer.current)
     timer.current = setTimeout(refresh, 150)
@@ -65,10 +97,32 @@ export function Flows({ file }: { file?: string }) {
     }
   }, [name])
 
+  const onDirty = useCallback((n: string, value: boolean) => {
+    setDirtySet((s) => {
+      if (s.has(n) === value) return s
+      const next = new Set(s)
+      if (value) next.add(n)
+      else next.delete(n)
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    setDirty("flows", dirty.size > 0)
+  }, [dirty])
+
+  const forget = (n: string) => {
+    cache.current.delete(n)
+    onDirty(n, false)
+  }
+
   const taken = () => new Set((entries ?? []).map((e) => e.name))
 
   const create = async (docs: FlowDoc[]) => {
-    for (const d of docs) await api.saveFlow(d)
+    for (const d of docs) {
+      await api.saveFlow(d)
+      forget(d.name)
+    }
     await refresh()
     if (docs[0]) go("flows", docs[0].name)
   }
@@ -82,12 +136,15 @@ export function Flows({ file }: { file?: string }) {
     } catch (e) {
       return (e as Error).message
     }
+    forget(from)
+    forget(to)
     await refresh()
     if (name === from) go("flows", to)
     return undefined
   }
 
   const addTemplate = async (t: Template) => {
+    if (busy) return
     setBusy(t.id)
     const names = taken()
     const docs = t.flows.map((f) => {
@@ -98,6 +155,8 @@ export function Flows({ file }: { file?: string }) {
     try {
       await create(docs)
       setGallery(false)
+    } catch (e) {
+      toast.error("Could not add the template", { description: (e as Error).message })
     } finally {
       setBusy(undefined)
     }
@@ -110,6 +169,8 @@ export function Flows({ file }: { file?: string }) {
       <Sidebar
         entries={entries}
         active={name}
+        dirty={dirty}
+        request={newRequest}
         onOpen={(n) => go("flows", n)}
         onTemplates={() => setGallery(true)}
         onCreate={async (kind: Trigger["kind"], n) => {
@@ -131,16 +192,30 @@ export function Flows({ file }: { file?: string }) {
         onDuplicate={async (n) => {
           const source =
             n === name && current.current.doc ? current.current.doc : await readFlow(n).catch(() => undefined)
-          if (source) await create([{ ...source, name: uniqueName(`${n}-copy`, taken()) }])
+          if (source) await create([{ ...source, name: uniqueName(`${n}-copy`, taken()) }]).catch(fail)
         }}
         onDelete={async (n) => {
-          await api.deleteFlow(n)
+          try {
+            await api.deleteFlow(n)
+          } catch (e) {
+            fail(e as Error)
+            return
+          }
+          forget(n)
           const list = await refresh()
           if (n === name) go("flows", list[0]?.name)
         }}
       />
       {name && doc ? (
-        <Editor key={name} name={name} doc={doc} current={current.current} onRename={(d, to) => rename(d, name, to)} />
+        <Editor
+          key={name}
+          name={name}
+          doc={doc}
+          current={current.current}
+          cache={cache.current}
+          onDirty={onDirty}
+          onRename={(d, to) => rename(d, name, to)}
+        />
       ) : name && loaded?.error ? (
         <div className="grid flex-1 place-items-center p-8">
           <div className="grid max-w-md justify-items-center gap-2 text-center">
@@ -150,11 +225,16 @@ export function Flows({ file }: { file?: string }) {
           </div>
         </div>
       ) : name ? (
-        <div className="flex-1" />
+        <div className="grid flex-1 place-items-center text-muted-foreground" aria-busy="true">
+          <LoaderCircle className="size-4 motion-safe:animate-spin" />
+        </div>
       ) : (
         <div className="min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto grid max-w-4xl gap-6 px-8 py-12">
             <div className="grid gap-2">
+              <div className="grid size-10 place-items-center rounded-lg bg-brand/10 text-brand">
+                <Workflow className="size-5" />
+              </div>
               <h1 className="text-[22px] font-semibold tracking-tight">Build a bot with Flows</h1>
               <p className="max-w-[60ch] text-[13.5px] leading-6 text-muted-foreground">
                 Wire a trigger to messages, conditions and any DefeatScript function. Saving writes a plain command file
@@ -165,31 +245,20 @@ export function Flows({ file }: { file?: string }) {
           </div>
         </div>
       )}
-      {gallery && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-6 backdrop-blur-[2px]"
-          data-flow-dialog
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Flow templates"
-            className="flex max-h-full w-[min(920px,100%)] flex-col overflow-hidden rounded-xl border bg-background shadow-[0_24px_64px_-16px_rgb(0_0_0/0.4)]"
-          >
-            <div className="flex h-12 shrink-0 items-center gap-2 border-b bg-panel pr-2 pl-4">
-              <LayoutTemplate className="size-4 text-muted-foreground" />
-              <h2 className="text-[14px] font-semibold">Templates</h2>
-              <span className="text-[12px] text-muted-foreground">
-                Each one adds ready-to-run flows to this project
-              </span>
-              <IconButton icon={X} label="Close" className="ml-auto" onClick={() => setGallery(false)} />
-            </div>
-            <div className="min-h-0 overflow-y-auto p-4">
-              <TemplateGallery onPick={addTemplate} busy={busy} />
-            </div>
-          </div>
+      <Dialog
+        open={gallery}
+        onClose={() => setGallery(false)}
+        title="Flow templates"
+        description="Each one adds ready-to-run flows to this project."
+        className="max-w-[min(920px,92vw)]"
+        bodyClassName="border-t bg-background p-4"
+      >
+        <div data-flow-dialog>
+          <TemplateGallery onPick={addTemplate} busy={busy} />
         </div>
-      )}
+      </Dialog>
     </div>
   )
 }
+
+const fail = (e: Error) => toast.error(e.message)

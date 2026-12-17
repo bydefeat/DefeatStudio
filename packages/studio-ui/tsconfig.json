@@ -1,5 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["bun", "vite/client"] },
+  "compilerOptions": {
+    "types": ["bun", "vite/client"],
+    "resolveJsonModule": true,
+    "paths": { "@bydefeat/defeat.studio/core": ["../studio/src/core/index.ts"] }
+  },
   "include": ["src", "vite.config.ts"]
 }
