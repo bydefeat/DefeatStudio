@@ -148,7 +148,10 @@ async function create(page: Page) {
   await name.fill("hello")
   await name.press("Enter")
   check("inline name form creates the file", await until(() => existsSync(file("hello"))))
-  check("route points at the new file", (await hash(page)).endsWith("messages/hello.message.json"))
+  check(
+    "route points at the new file",
+    await until(async () => (await hash(page)).endsWith("messages/hello.message.json")),
+  )
   check("new message starts with sample content", readDoc("hello").message.content === "Hello $username!")
   await preview(page).getByText("Hello wumpus!").waitFor()
   check("preview substitutes the sample value", true)
@@ -596,7 +599,10 @@ async function disk(page: Page) {
   await rename.fill("hello-renamed")
   await rename.press("Enter")
   check("rename moves the file", await until(() => existsSync(file("hello-renamed")) && !existsSync(file("hello"))))
-  check("rename updates the route", (await hash(page)).endsWith("messages/hello-renamed.message.json"))
+  check(
+    "rename updates the route",
+    await until(async () => (await hash(page)).endsWith("messages/hello-renamed.message.json")),
+  )
   check("rename updates the document name", readDoc("hello-renamed").name === "hello-renamed")
   writeFileSync(
     file("outside"),

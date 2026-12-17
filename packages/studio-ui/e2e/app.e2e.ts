@@ -144,7 +144,7 @@ const palette = async (page: Page) => {
   await page.keyboard.press("Enter")
   const form = page.getByLabel("Name of the new message")
   check("New message from the palette opens the name form in the Designer", await until(() => form.isVisible()))
-  check("and switches to the Designer", (await hash(page)).startsWith("#/designer"))
+  check("and switches to the Designer", await until(async () => (await hash(page)).startsWith("#/designer")))
   await page.keyboard.press("Escape")
 
   const dark = () => page.evaluate(() => document.documentElement.classList.contains("dark"))
@@ -263,7 +263,7 @@ const unsaved = async (page: Page) => {
   await content(page).waitFor()
   await pause(100)
   check("switching back keeps the unsaved edit", (await content(page).inputValue()) === "Fast message body edited")
-  check("and the same file", (await hash(page)) === "#/designer/messages/fast.message.json")
+  check("and the same file", await until(async () => (await hash(page)) === "#/designer/messages/fast.message.json"))
   await page.keyboard.press("ControlOrMeta+z")
   await until(async () => (await content(page).inputValue()) === "Fast message body")
   check("undo still works after the tab switch", (await content(page).inputValue()) === "Fast message body")
@@ -329,7 +329,10 @@ const routes = async (page: Page) => {
   check("Forward goes to the next file", await until(async () => (await content(page).inputValue()).startsWith("Slow")))
   await page.locator('[data-tab="playground"]').click()
   await page.locator('[data-tab="designer"]').click()
-  check("a tab remembers its open file", (await hash(page)) === "#/designer/messages/slow.message.json")
+  check(
+    "a tab remembers its open file",
+    await until(async () => (await hash(page)) === "#/designer/messages/slow.message.json"),
+  )
 }
 
 const native = async (page: Page) => {
