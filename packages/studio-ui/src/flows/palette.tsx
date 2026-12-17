@@ -75,13 +75,14 @@ const fnItem = (f: CatalogFunction): Item => ({
   color: COLORS.call,
 })
 
-const score = (f: CatalogFunction, q: string) => {
-  const name = f.name.slice(1).toLowerCase()
-  if (name === q) return 0
-  if (name.startsWith(q)) return 1
-  if (name.includes(q)) return 2
-  if (f.moduleTitle.toLowerCase().includes(q)) return 3
-  if (f.description.toLowerCase().includes(q)) return 4
+type Entry = { f: CatalogFunction; name: string; module: string; description: string }
+
+const score = (e: Entry, q: string) => {
+  if (e.name === q) return 0
+  if (e.name.startsWith(q)) return 1
+  if (e.name.includes(q)) return 2
+  if (e.module.includes(q)) return 3
+  if (e.description.includes(q)) return 4
   return -1
 }
 
@@ -124,15 +125,26 @@ export function NodePicker({
     (s) => !q || s.label.toLowerCase().includes(q) || s.description.toLowerCase().includes(q),
   ).map((s) => ({ key: s.label, ...s }))
 
+  const index = useMemo<Entry[]>(
+    () =>
+      (catalog?.functions ?? []).map((f) => ({
+        f,
+        name: f.name.slice(1).toLowerCase(),
+        module: f.moduleTitle.toLowerCase(),
+        description: f.description.toLowerCase(),
+      })),
+    [catalog],
+  )
+
   const hits = useMemo(() => {
     if (!q) return []
-    return (catalog?.functions ?? [])
-      .map((f) => [f, score(f, q) + (installed.has(f.package) ? 0 : 10)] as const)
+    return index
+      .map((e) => [e.f, score(e, q) + (installed.has(e.f.package) ? 0 : 10)] as const)
       .filter(([, s]) => s >= 0 && s < 10)
       .sort((a, b) => a[1] - b[1] || a[0].name.length - b[0].name.length)
       .slice(0, 80)
       .map(([f]) => fnItem(f))
-  }, [catalog, q, installed])
+  }, [index, q, installed])
 
   const flat: Item[] = q
     ? [...structural, ...hits]
@@ -150,9 +162,9 @@ export function NodePicker({
     e.preventDefault()
   }
 
-  let index = 0
+  let n = 0
   const row = (item: Item) => {
-    const i = index++
+    const i = n++
     const Icon = item.icon
     return (
       <button
@@ -166,7 +178,7 @@ export function NodePicker({
         }}
         onClick={() => onPick(item.pick)}
         onMouseMove={() => setActive(i)}
-        title={item.description}
+        data-tip={item.description}
         className={cx(
           "flex w-full cursor-grab items-start gap-2.5 rounded-md px-2 py-1.5 text-left outline-none active:cursor-grabbing",
           i === active && "bg-accent",
@@ -194,7 +206,7 @@ export function NodePicker({
   )
 
   return (
-    <div className={cx("flex min-h-0 flex-col", className)}>
+    <div className={cx("flex min-h-0 flex-col", className)} data-flow-picker>
       <label className="flex h-10 shrink-0 items-center gap-2 border-b px-3">
         <Search className="size-3.5 text-muted-foreground" />
         <input

@@ -6,14 +6,15 @@ export const nameOf = (path: string) => path.replace(/^flows\//, "").replace(/\.
 
 export const edgeId = (e: FlowEdge) => `${e.from}:${e.port}`
 
-export const freshIds = (doc: FlowDoc, count: number) => {
-  let max = 0
-  const ids = [...doc.nodes.map((n) => n.id), ...Array.from(JSON.stringify(doc).matchAll(/\$get\[(n\d+)\]/g), (m) => m[1] as string)]
+export const freshIds = (doc: FlowDoc, count: number, floor = 0) => {
+  let max = floor
+  const ids = [
+    ...doc.nodes.map((n) => n.id),
+    ...Array.from(JSON.stringify(doc).matchAll(/\$get\[(n\d+)\]/g), (m) => m[1] as string),
+  ]
   for (const id of ids) if (/^n\d+$/.test(id)) max = Math.max(max, Number(id.slice(1)))
   return Array.from({ length: count }, (_, i) => `n${max + i + 1}`)
 }
-
-export const nextId = (doc: FlowDoc) => freshIds(doc, 1)[0] as string
 
 const reaches = (edges: FlowEdge[], from: string, to: string) => {
   const seen = new Set<string>()
@@ -142,8 +143,12 @@ export interface Clip {
   edges: FlowEdge[]
 }
 
-export function paste(doc: FlowDoc, clip: Clip, offset: number): { doc: FlowDoc; ids: string[] } {
-  const fresh = freshIds(doc, clip.nodes.length)
+export function paste(
+  doc: FlowDoc,
+  clip: Clip,
+  offset: { x: number; y: number },
+  fresh = freshIds(doc, clip.nodes.length),
+) {
   const ids = new Map(clip.nodes.map((n, i) => [n.id, fresh[i] as string]))
   const remap = (text: string) =>
     text.replace(/\$get\[([^\]]+)\]/g, (m, id: string) => (ids.has(id) ? `$get[${ids.get(id)}]` : m))
@@ -152,13 +157,13 @@ export function paste(doc: FlowDoc, clip: Clip, offset: number): { doc: FlowDoc;
       ({
         ...JSON.parse(remap(JSON.stringify(n))),
         id: ids.get(n.id),
-        position: { x: n.position.x + offset, y: n.position.y + offset },
+        position: { x: n.position.x + offset.x, y: n.position.y + offset.y },
       }) as FlowNode,
   )
   const edges = clip.edges
     .filter((e) => ids.has(e.from) && ids.has(e.to))
     .map((e) => ({ ...e, from: ids.get(e.from) as string, to: ids.get(e.to) as string }))
-  return { doc: { ...doc, nodes: [...doc.nodes, ...nodes], edges: [...doc.edges, ...edges] }, ids: [...ids.values()] }
+  return { ...doc, nodes: [...doc.nodes, ...nodes], edges: [...doc.edges, ...edges] }
 }
 
 export const TRIGGER_KINDS: { kind: Trigger["kind"]; label: string; description: string }[] = [

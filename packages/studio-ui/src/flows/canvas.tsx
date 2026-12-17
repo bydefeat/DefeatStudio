@@ -15,7 +15,16 @@ import {
   useReactFlow,
   type XYPosition,
 } from "@xyflow/react"
-import { type CSSProperties, type Dispatch, type DragEvent, type MouseEvent as PointerClick, type SetStateAction, useMemo, useRef, useState } from "react"
+import {
+  type CSSProperties,
+  type Dispatch,
+  type DragEvent,
+  type MouseEvent as PointerClick,
+  type SetStateAction,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { connect, edgeId, removeEdges, removeNodes } from "./graph"
 import { NODE_META } from "./meta"
 import {
@@ -59,6 +68,8 @@ export interface Anchor {
   screen: XYPosition
 }
 
+export type CanvasTarget = { node?: string; edge?: string; selection?: boolean }
+
 type Update = FlowDoc | ((doc: FlowDoc) => FlowDoc)
 
 export interface CanvasProps {
@@ -70,6 +81,7 @@ export interface CanvasProps {
   onChange: (doc: Update, key?: string) => void
   onOpenPalette: (anchor: Anchor) => void
   onDropNode: (payload: string, at: XYPosition) => void
+  onContextMenu: (e: { preventDefault: () => void; clientX: number; clientY: number }, target: CanvasTarget) => void
   fn: (name: string) => CatalogFunction | undefined
 }
 
@@ -165,6 +177,7 @@ export function Canvas(props: CanvasProps) {
         sourceHandle: e.port,
         target: e.to,
         targetHandle: "in",
+        reconnectable: "target" as const,
         selected: sel.has(id),
         data: { branch },
         markerEnd: {
@@ -227,6 +240,17 @@ export function Canvas(props: CanvasProps) {
       if (state.isValid || state.toNode || !state.fromNode || state.fromHandle?.type !== "source") return
       const point = "changedTouches" in event ? (event.changedTouches[0] as Touch) : (event as MouseEvent)
       const screen = { x: point.clientX, y: point.clientY }
+      const over = document.elementFromPoint(screen.x, screen.y)?.closest(".react-flow__node")?.getAttribute("data-id")
+      if (over) {
+        const c = {
+          source: state.fromNode.id,
+          sourceHandle: state.fromHandle.id ?? "next",
+          target: over,
+          targetHandle: "in",
+        }
+        l.props.onChange((doc) => link(doc, c) ?? doc)
+        return
+      }
       l.props.onOpenPalette({
         from: { id: state.fromNode.id, port: state.fromHandle.id ?? "next" },
         at: flow.screenToFlowPosition(screen),
@@ -242,6 +266,10 @@ export function Canvas(props: CanvasProps) {
       isValidConnection: (c: Connection | CanvasEdge) => !!link(l.props.doc, c as Connection),
       onReconnect: (old: CanvasEdge, c: Connection) =>
         l.props.onChange((doc) => link(removeEdges(doc, new Set([old.id])), c) ?? doc),
+      onPaneContextMenu: (e: PointerClick | MouseEvent) => l.props.onContextMenu(e, {}),
+      onNodeContextMenu: (e: PointerClick, n: CanvasNode) => l.props.onContextMenu(e, { node: n.id }),
+      onEdgeContextMenu: (e: PointerClick, edge: CanvasEdge) => l.props.onContextMenu(e, { edge: edge.id }),
+      onSelectionContextMenu: (e: PointerClick) => l.props.onContextMenu(e, { selection: true }),
       onNodeDragStart: start,
       onNodeDragStop: stop,
       onSelectionDragStart: start,

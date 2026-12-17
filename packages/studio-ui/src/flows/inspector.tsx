@@ -9,11 +9,11 @@ import type {
   Trigger,
 } from "@bydefeat/defeat.studio/core"
 import { ArrowDown, ArrowUp, CircleAlert, Copy, MessageSquare, Pencil, Plus, Search, Trash2, X } from "lucide-react"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { CodeEditor } from "../components/code-editor"
 import { Button, cx, IconButton, Input, Segmented, Select, Switch } from "../components/ui"
 import { MessageEditor } from "../designer/editor"
-import { CodeField, Label, TextVar, VarsContext, variables } from "./fields"
+import { CodeField, Label, TextVar, type Var, VarsContext, variables } from "./fields"
 import { dropPort, isInteraction, shiftPorts, TRIGGER_KINDS, updateNode } from "./graph"
 import { NODE_META, nodeIcon, packageLabel, TRIGGER_ICONS } from "./meta"
 import { createNode } from "./palette"
@@ -23,10 +23,10 @@ type Change = (doc: FlowDoc, key?: string) => void
 
 function Section({ title, children, aside }: { title?: ReactNode; children: ReactNode; aside?: ReactNode }) {
   return (
-    <section className="grid gap-3 border-b px-4 py-4 last:border-b-0">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border-b px-4 py-4 last:border-b-0">
       {(title || aside) && (
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-[12px] font-semibold">{title}</h3>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <h3 className="shrink-0 text-[12px] font-semibold">{title}</h3>
           {aside}
         </div>
       )}
@@ -47,7 +47,7 @@ function Item({
   help?: ReactNode
 }) {
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 gap-1.5">
       <Label hint={hint}>{label}</Label>
       {children}
       {help && <p className="text-[11.5px] leading-4 text-muted-foreground">{help}</p>}
@@ -110,6 +110,8 @@ const SLASH_TYPES: [number, string][] = [
   [11, "Attachment"],
 ]
 
+const SLASH_TYPE_OPTIONS = SLASH_TYPES.map(([value, label]) => ({ value, label }))
+
 function SlashOptions({ options, onChange }: { options: SlashOption[]; onChange: (o: SlashOption[]) => void }) {
   const set = (i: number, patch: Partial<SlashOption>) =>
     onChange(options.map((o, j) => (j === i ? ({ ...o, ...patch } as SlashOption) : o)))
@@ -121,15 +123,10 @@ function SlashOptions({ options, onChange }: { options: SlashOption[]; onChange:
             <Select
               aria-label="Option type"
               value={o.type}
-              onChange={(e) => set(i, { type: Number(e.target.value) })}
+              onChange={(type) => set(i, { type })}
+              options={SLASH_TYPE_OPTIONS}
               className="w-32"
-            >
-              {SLASH_TYPES.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </Select>
+            />
             <Input
               aria-label="Option name"
               value={o.name}
@@ -220,11 +217,11 @@ function EventPicker({
   )
 }
 
-const SCOPES = [
-  ["", "Global (default)"],
-  ["global", "Global"],
-  ["guild", "Each server"],
-  ["all", "Global and each server"],
+const SCOPE_OPTIONS: { value: string; label: string }[] = [
+  { value: "", label: "Global (default)" },
+  { value: "global", label: "Global" },
+  { value: "guild", label: "Each server" },
+  { value: "all", label: "Global and each server" },
 ]
 
 function TriggerForm({
@@ -239,18 +236,14 @@ function TriggerForm({
   const scope = (t: Extract<Trigger, { scope?: unknown }>) => (
     <Item label="Registered" help="Guild commands update instantly while you develop.">
       <Select
+        aria-label="Registered"
         value={t.scope ?? ""}
-        onChange={(e) => {
+        options={SCOPE_OPTIONS}
+        onChange={(value) => {
           const { scope: _, ...rest } = t
-          onChange(e.target.value ? ({ ...rest, scope: e.target.value } as Trigger) : (rest as Trigger))
+          onChange(value ? ({ ...rest, scope: value } as Trigger) : (rest as Trigger))
         }}
-      >
-        {SCOPES.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
-      </Select>
+      />
     </Item>
   )
   return (
@@ -265,7 +258,7 @@ function TriggerForm({
                 key={k.kind}
                 type="button"
                 aria-pressed={on}
-                title={k.description}
+                data-tip={k.description}
                 onClick={() => !on && onChange(BLANK_TRIGGERS[k.kind])}
                 className={cx(
                   "flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[12px] transition-colors",
@@ -427,15 +420,17 @@ function ArgField({ spec, value, onChange }: { spec: CatalogArg; value: string; 
     case "enum": {
       const values = spec.values ?? []
       return (
-        <Select value={value} onChange={(e) => onChange(e.target.value)} aria-label={spec.name}>
-          {(spec.optional || !value) && <option value="">{spec.optional ? "Default" : "Pick one"}</option>}
-          {value && !values.includes(value) && <option value={value}>{value}</option>}
-          {values.map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
-        </Select>
+        <Select
+          aria-label={spec.name}
+          value={value}
+          onChange={onChange}
+          options={[
+            ...(spec.optional ? [{ value: "", label: "Default" }] : []),
+            ...(value && !values.includes(value) ? [{ value, label: value }] : []),
+            ...values.map((v) => ({ value: v, label: v })),
+          ]}
+          placeholder="Pick one"
+        />
       )
     }
     case "lazy":
@@ -504,7 +499,11 @@ function CallForm({
   return (
     <Section
       title="Arguments"
-      aside={<span className="text-[11px] text-muted-foreground">{fn.usage.split("\n").at(-1)}</span>}
+      aside={
+        <span className="min-w-0 truncate text-[11px] text-muted-foreground" data-tip={fn.usage.split("\n").at(-1)}>
+          {fn.usage.split("\n").at(-1)}
+        </span>
+      }
     >
       {specs.length === 0 && <p className="text-muted-foreground">This function takes no arguments.</p>}
       {fixed.map((s, i) => field(s, i, s.name))}
@@ -954,7 +953,12 @@ export interface InspectorProps {
 
 export function Inspector({ doc, selected, errors, catalog, fn, onChange, onDelete, children }: InspectorProps) {
   const node = selected.length === 1 ? doc.nodes.find((n) => n.id === selected[0]) : undefined
-  const vars = useMemo(() => (node ? variables(doc, node.id, catalog, fn) : []), [doc, node, catalog, fn])
+  const last = useRef<Var[]>([])
+  const vars = useMemo(() => {
+    const next = node ? variables(doc, node.id, catalog, fn) : []
+    if (JSON.stringify(next) !== JSON.stringify(last.current)) last.current = next
+    return last.current
+  }, [doc, node, catalog, fn])
   if (!node)
     return (
       <aside className="flex w-[340px] shrink-0 flex-col overflow-y-auto border-l bg-panel" aria-label="Inspector">
@@ -1033,7 +1037,7 @@ export function Inspector({ doc, selected, errors, catalog, fn, onChange, onDele
               className="size-6"
               onClick={() => navigator.clipboard?.writeText(`$get[${node.id}]`).catch(() => {})}
             />
-            <span className="ml-auto truncate text-[11px] text-muted-foreground" title={f.returns}>
+            <span className="ml-auto truncate text-[11px] text-muted-foreground" data-tip={f.returns}>
               {f.returns}
             </span>
           </div>

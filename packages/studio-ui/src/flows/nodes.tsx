@@ -59,7 +59,9 @@ export function Snippet({ text, className, nowrap }: { text: string; className?:
     at = to
   }
   parts.push(text.slice(at))
-  return <span className={cx(nowrap ? "whitespace-nowrap" : "break-words whitespace-pre-wrap", className)}>{parts}</span>
+  return (
+    <span className={cx(nowrap ? "whitespace-nowrap" : "break-words whitespace-pre-wrap", className)}>{parts}</span>
+  )
 }
 
 const handle =
@@ -71,7 +73,7 @@ function Stub({ id, port }: { id: string; port: string }) {
     <button
       type="button"
       aria-label="Add a node here"
-      title="Add a node here"
+      data-tip="Add a node here"
       onClick={(e) => {
         e.stopPropagation()
         addFrom(id, port)
@@ -179,11 +181,7 @@ function Body({ data, id }: { data: NodeData; id: string }) {
             .map((p) => [p, node.data.conditions[Number(p.slice(7))] ?? ""] as const)
             .map(([p, c]) => (
               <Row key={p} id={id} port={p} wired={has(p)} label={p === "branch:0" ? "If" : "Else if"}>
-                {c ? (
-                  <Snippet text={c} nowrap />
-                ) : (
-                  <span className="text-muted-foreground">empty</span>
-                )}
+                {c ? <Snippet text={c} nowrap /> : <span className="text-muted-foreground">empty</span>}
               </Row>
             ))}
           {node.data.else && <Row id={id} port="else" wired={has("else")} label="Else" />}
@@ -340,7 +338,10 @@ export const FlowNodeView = memo(function FlowNodeView({ id, data, selected }: N
       <Body data={data} id={id} />
       {!block && <Out id={id} port="next" wired={data.wired.includes("next")} />}
       {!!errors?.length && (
-        <div className="flex gap-1.5 rounded-b-[11px] border-t border-danger/25 bg-danger/6 px-3 py-1.5 text-[11.5px] leading-4 text-danger">
+        <div
+          data-node-error
+          className="flex gap-1.5 rounded-b-[11px] border-t border-danger/25 bg-danger/6 px-3 py-1.5 text-[11.5px] leading-4 text-danger"
+        >
           <CircleAlert className="mt-px size-3.5 shrink-0" />
           <span className="min-w-0">
             {errors[0]}
@@ -396,7 +397,7 @@ export const Wire = memo(function Wire({
           <button
             type="button"
             aria-label="Delete wire"
-            title="Delete wire"
+            data-tip="Delete wire"
             onClick={() => removeEdge(id)}
             style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
             className="nodrag nopan pointer-events-auto absolute grid size-6 place-items-center rounded-full border bg-panel text-muted-foreground shadow-sm hover:border-danger hover:text-danger"

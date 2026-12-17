@@ -3,7 +3,10 @@ import { ReactFlowProvider, useReactFlow, type XYPosition } from "@xyflow/react"
 import {
   CircleAlert,
   CircleCheck,
+  ClipboardPaste,
   Code,
+  Copy,
+  CopyPlus,
   LoaderCircle,
   Maximize,
   Network,
@@ -12,17 +15,20 @@ import {
   Plus,
   Redo2,
   Save,
+  TextSelect,
+  Trash2,
   TriangleAlert,
   Undo2,
+  Unlink,
   X,
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { Button, cx, IconButton } from "../components/ui"
+import { Button, cx, IconButton, type MenuItem, openContextMenu } from "../components/ui"
 import { api, type CompiledFlow } from "../lib/api"
 import { useProject } from "../lib/project"
 import { go } from "../lib/route"
 import { useServer } from "../lib/ws"
-import { type Anchor, Canvas } from "./canvas"
+import { type Anchor, Canvas, type CanvasTarget } from "./canvas"
 import { CodePanel } from "./code-panel"
 import { focusOnMount } from "./fields"
 import {
@@ -30,9 +36,10 @@ import {
   chainEnd,
   FLOW_NAME,
   flowPath,
+  freshIds,
   insertAt,
-  nextId,
   paste,
+  removeEdges,
   removeNodes,
   triggerLabel,
   triggerSummary,
@@ -134,8 +141,14 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
   const [conflict, setConflict] = useState<FlowDoc | "deleted">()
   const live = useRef({ doc, selected, state })
   live.current = { doc, selected, state }
-  const dirty = JSON.stringify(doc) !== state.saved
+  const dirty = doc !== state.clean
   const seq = useRef(0)
+  const issued = useRef(0)
+  const allocate = (count: number) => {
+    const ids = freshIds(live.current.doc, count, issued.current)
+    issued.current = Number((ids.at(-1) ?? "n0").slice(1))
+    return ids
+  }
 
   useEffect(() => localStorage.setItem("flows.palette", palette ? "1" : "0"), [palette])
   useEffect(() => localStorage.setItem("flows.code", showCode ? "1" : "0"), [showCode])
@@ -158,44 +171,61 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
     return () => clearTimeout(timer)
   }, [shape])
 
+  const lastErrors = useRef(new Map<string, string[]>())
   const errors = useMemo(() => {
     const map = new Map<string, string[]>()
     for (const e of result?.errors ?? []) if (e.nodeId) map.set(e.nodeId, [...(map.get(e.nodeId) ?? []), e.message])
+    for (const [id, list] of map) {
+      const was = lastErrors.current.get(id)
+      if (was && was.join("\n") === list.join("\n")) map.set(id, was)
+    }
+    lastErrors.current = map
     return map
   }, [result])
   const flowErrors = (result?.errors ?? []).filter((e) => !e.nodeId || !doc.nodes.some((n) => n.id === e.nodeId))
 
   const change = useCallback(
-    (next: FlowDoc, key?: string) => dispatch({ type: "change", doc: next, key, now: Date.now() }),
+    (next: FlowDoc | ((doc: FlowDoc) => FlowDoc), key?: string) =>
+      dispatch({ type: "change", doc: next, key, now: Date.now() }),
     [],
   )
-  const select = useCallback((ids: string[]) => setSelected(ids), [])
-  const visibleSelection = selected.filter((id) => doc.nodes.some((n) => n.id === id))
+  const visibleSelection = useMemo(() => {
+    const ids = new Set(doc.nodes.map((n) => n.id))
+    return selected.every((id) => ids.has(id)) ? selected : selected.filter((id) => ids.has(id))
+  }, [doc.nodes, selected])
 
-  const save = useCallback(async () => {
-    const snapshot = live.current.doc
-    setSaving(true)
-    try {
-      const r = await api.saveFlow(snapshot)
-      dispatch({ type: "saved", doc: snapshot })
-      setResult(r)
-      setNotice(
-        r.errors.length
-          ? {
-              tone: "warn",
-              text: `Saved ${r.saved.join(", ")}. The bot keeps the last working code until the ${r.errors.length} problem${r.errors.length === 1 ? " is" : "s are"} fixed.`,
-            }
-          : {
-              tone: "ok",
-              text: `Saved ${r.saved.join(", ")}${r.removed.length ? `, removed ${r.removed.join(", ")}` : ""}`,
-            },
-      )
-      return r
-    } catch (e) {
-      setNotice({ tone: "error", text: `Could not save: ${(e as Error).message}` })
-    } finally {
-      setSaving(false)
-    }
+  const inflight = useRef<Promise<unknown>>(null)
+  const writing = useRef<string>(null)
+  const save = useCallback(() => {
+    inflight.current ??= (async () => {
+      const snapshot = live.current.doc
+      writing.current = JSON.stringify(snapshot)
+      setSaving(true)
+      try {
+        const r = await api.saveFlow(snapshot)
+        dispatch({ type: "saved", doc: snapshot })
+        if (live.current.doc === snapshot) setResult(r)
+        setNotice(
+          r.errors.length
+            ? {
+                tone: "warn",
+                text: `Saved ${r.saved.join(", ")}. The bot keeps the last working code until the ${r.errors.length} problem${r.errors.length === 1 ? " is" : "s are"} fixed.`,
+              }
+            : {
+                tone: "ok",
+                text: `Saved ${r.saved.join(", ")}${r.removed.length ? `, removed ${r.removed.join(", ")}` : ""}`,
+              },
+        )
+        return r
+      } catch (e) {
+        setNotice({ tone: "error", text: `Could not save: ${(e as Error).message}` })
+      } finally {
+        setSaving(false)
+      }
+    })().finally(() => {
+      inflight.current = null
+    })
+    return inflight.current
   }, [])
 
   useEffect(() => {
@@ -204,19 +234,22 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
     return () => clearTimeout(t)
   }, [notice])
 
+  const reads = useRef(0)
   useServer((m) => {
     if (m.type !== "file" || m.path !== flowPath(name)) return
     if (m.kind === "delete") return setConflict("deleted")
+    const id = ++reads.current
     api
       .read(m.path)
       .then((text) => {
-        const disk = JSON.parse(text) as FlowDoc
+        if (id !== reads.current) return
+        const disk = JSON.stringify(JSON.parse(text))
         const { state: s, doc: d } = live.current
-        if (JSON.stringify(disk) === s.saved || JSON.stringify(disk) === JSON.stringify(d)) return
-        if (JSON.stringify(d) === s.saved) {
-          dispatch({ type: "load", doc: disk })
+        if (disk === s.saved || disk === writing.current || disk === JSON.stringify(d)) return
+        if (d === s.clean) {
+          dispatch({ type: "load", doc: JSON.parse(disk) })
           setNotice({ tone: "ok", text: "Reloaded the flow, it changed on disk" })
-        } else setConflict(disk)
+        } else setConflict(JSON.parse(disk))
       })
       .catch(() => {})
   })
@@ -231,7 +264,7 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
 
   const add = (pick: Pick, at?: Anchor) => {
     const d = live.current.doc
-    const id = nextId(d)
+    const [id] = allocate(1) as [string]
     let from = at?.from
     let position = at?.at
     if (!at) {
@@ -248,43 +281,62 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
       } else position = center().at
     }
     const node = createNode(pick, id, snap(position ?? { x: 0, y: 0 }))
-    change(insertAt(d, from, node))
+    change((doc) => insertAt(doc, from && doc.nodes.some((n) => n.id === from.id) ? from : undefined, node))
     setSelected([id])
     setAnchor(null)
   }
 
-  const copy = () => {
+  const clipOf = (list: string[]): Clip | undefined => {
     const d = live.current.doc
-    const ids = new Set(live.current.selected)
+    const ids = new Set(list)
     const nodes = d.nodes.filter((n) => ids.has(n.id) && n.type !== "trigger")
-    if (!nodes.length) return false
-    clipboard = { nodes, edges: d.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) }
-    navigator.clipboard?.writeText(JSON.stringify({ defeatFlowClip: clipboard })).catch(() => {})
+    return nodes.length ? { nodes, edges: d.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) } : undefined
+  }
+
+  const place = (clip: Clip, at?: XYPosition) => {
+    const left = Math.min(...clip.nodes.map((n) => n.position.x))
+    const top = Math.min(...clip.nodes.map((n) => n.position.y))
+    const offset = at ? snap({ x: at.x - left, y: at.y - top }) : { x: 48, y: 48 }
+    const ids = allocate(clip.nodes.length)
+    change((doc) => paste(doc, clip, offset, ids))
+    setSelected(ids)
+  }
+
+  const copy = (list = live.current.selected) => {
+    const clip = clipOf(list)
+    if (!clip) return false
+    clipboard = clip
+    navigator.clipboard?.writeText(JSON.stringify({ defeatFlowClip: clip })).catch(() => {})
     return true
   }
 
-  const pasteClip = async () => {
+  const duplicate = (list: string[]) => {
+    const clip = clipOf(list)
+    if (clip) place(clip)
+  }
+
+  const disconnect = (id: string) =>
+    change((doc) => ({ ...doc, edges: doc.edges.filter((e) => e.from !== id && e.to !== id) }))
+
+  const pasteClip = async (at?: XYPosition) => {
     let clip = clipboard
     try {
       const text = await navigator.clipboard?.readText()
       const parsed = text ? (JSON.parse(text) as { defeatFlowClip?: Clip }) : undefined
       if (parsed?.defeatFlowClip?.nodes) clip = parsed.defeatFlowClip
     } catch {}
-    if (!clip?.nodes.length) return
-    const r = paste(live.current.doc, clip, 48)
-    change(r.doc)
-    setSelected(r.ids)
+    if (clip?.nodes.length) place(clip, at)
   }
 
   const arrange = () => {
     const heights: Record<string, number> = {}
     for (const n of flow.getNodes()) if (n.measured?.height) heights[n.id] = n.measured.height
-    change(layout(live.current.doc, heights))
+    change((doc) => layout(doc, heights))
     requestAnimationFrame(() => flow.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }))
   }
 
   const remove = (ids: string[]) => {
-    change(removeNodes(live.current.doc, ids))
+    change((doc) => removeNodes(doc, ids))
     setSelected([])
   }
 
@@ -293,13 +345,101 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
     flow.fitView({ nodes: [{ id }], maxZoom: 1, duration: 300, padding: 0.6 })
   }
 
+  const contextMenu = (e: { preventDefault: () => void; clientX: number; clientY: number }, target: CanvasTarget) => {
+    e.preventDefault()
+    const screen = { x: e.clientX, y: e.clientY }
+    const at = flow.screenToFlowPosition(screen)
+    const d = live.current.doc
+    const edge = target.edge
+    if (edge)
+      return openContextMenu(
+        [
+          {
+            key: "delete",
+            label: "Delete wire",
+            icon: Trash2,
+            hint: "Delete",
+            danger: true,
+            onSelect: () => change((doc) => removeEdges(doc, new Set([edge]))),
+          },
+        ],
+        screen,
+      )
+    if (target.node || target.selection) {
+      const picked = live.current.selected
+      const ids = target.node && !picked.includes(target.node) ? [target.node] : picked
+      if (target.node && !picked.includes(target.node)) setSelected(ids)
+      const node = ids.length === 1 ? d.nodes.find((n) => n.id === ids[0]) : undefined
+      const movable = d.nodes.filter((n) => ids.includes(n.id) && n.type !== "trigger").map((n) => n.id)
+      const items: MenuItem[] = []
+      if (node)
+        items.push({
+          key: "code",
+          label: "Show in code",
+          icon: Code,
+          onSelect: () => {
+            setShowCode(true)
+            setSelected([node.id])
+          },
+        })
+      if (movable.length)
+        items.push(
+          { key: "duplicate", label: "Duplicate", icon: CopyPlus, hint: "Ctrl+D", onSelect: () => duplicate(movable) },
+          { key: "copy", label: "Copy", icon: Copy, hint: "Ctrl+C", onSelect: () => copy(movable) },
+        )
+      if (node)
+        items.push({
+          key: "disconnect",
+          label: "Disconnect",
+          icon: Unlink,
+          disabled: !d.edges.some((x) => x.from === node.id || x.to === node.id),
+          onSelect: () => disconnect(node.id),
+        })
+      if (movable.length)
+        items.push(
+          { type: "separator" },
+          {
+            key: "delete",
+            label: movable.length > 1 ? `Delete ${movable.length} nodes` : "Delete",
+            icon: Trash2,
+            hint: "Delete",
+            danger: true,
+            onSelect: () => remove(movable),
+          },
+        )
+      return openContextMenu(items, screen)
+    }
+    openContextMenu(
+      [
+        { key: "add", label: "Add a node here", icon: Plus, hint: "/", onSelect: () => setAnchor({ at, screen }) },
+        { key: "paste", label: "Paste", icon: ClipboardPaste, hint: "Ctrl+V", onSelect: () => pasteClip(at) },
+        { type: "separator" },
+        {
+          key: "all",
+          label: "Select all",
+          icon: TextSelect,
+          hint: "Ctrl+A",
+          onSelect: () => setSelected(d.nodes.map((n) => n.id)),
+        },
+        { key: "tidy", label: "Tidy up layout", icon: Network, onSelect: arrange },
+        {
+          key: "fit",
+          label: "Fit view",
+          icon: Maximize,
+          onSelect: () => flow.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }),
+        },
+      ],
+      screen,
+    )
+  }
+
   const run = async () => {
-    if (JSON.stringify(live.current.doc) !== live.current.state.saved) await save()
+    if (live.current.state.doc !== live.current.state.clean) await save()
     go("playground")
   }
 
-  const keys = useRef({ save, copy, pasteClip, add, center })
-  keys.current = { save, copy, pasteClip, add, center }
+  const keys = useRef({ save, copy, pasteClip, add, center, duplicate })
+  keys.current = { save, copy, pasteClip, add, center, duplicate }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (document.querySelector("[data-flow-dialog]")) return
@@ -316,6 +456,7 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
       else if (mod && k === "c") {
         if (!keys.current.copy()) return
       } else if (mod && k === "v") keys.current.pasteClip()
+      else if (mod && k === "d") keys.current.duplicate(live.current.selected)
       else if (mod && k === "a") setSelected(live.current.doc.nodes.map((n) => n.id))
       else if (!mod && e.key === "/") {
         const c = keys.current.center()
@@ -340,11 +481,11 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
       <div className="flex h-11 shrink-0 items-center gap-3 border-b bg-panel px-3">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-[13.5px] font-semibold">{name}</h1>
-          <span className="truncate text-[12px] text-muted-foreground" title={triggerLabel(doc.trigger)}>
+          <span className="truncate text-[12px] text-muted-foreground" data-tip={triggerLabel(doc.trigger)}>
             {triggerSummary(doc.trigger)}
           </span>
           {dirty && (
-            <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground" title="Unsaved changes">
+            <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground" data-tip="Unsaved changes">
               <span className="size-1.5 rounded-full bg-brand" />
               Unsaved
             </span>
@@ -352,6 +493,7 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
         </div>
         <div className="text-[12px]">
           <button
+            data-flow-status
             type="button"
             onClick={() => {
               const first = result?.errors.find((e) => e.nodeId && doc.nodes.some((n) => n.id === e.nodeId))
@@ -365,13 +507,15 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
         <div className="ml-auto flex items-center gap-1">
           <IconButton
             icon={Undo2}
-            label="Undo (Ctrl+Z)"
+            label="Undo"
+            shortcut="Ctrl+Z"
             disabled={!state.past.length}
             onClick={() => dispatch({ type: "undo" })}
           />
           <IconButton
             icon={Redo2}
-            label="Redo (Ctrl+Shift+Z)"
+            label="Redo"
+            shortcut="Ctrl+Shift+Z"
             disabled={!state.future.length}
             onClick={() => dispatch({ type: "redo" })}
           />
@@ -389,12 +533,13 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
             icon={saving ? LoaderCircle : Save}
             onClick={save}
             disabled={saving}
-            title="Save (Ctrl+S)"
+            tip="Save"
+            shortcut="Ctrl+S"
             className={cx(saving && "[&_svg]:animate-spin")}
           >
             Save
           </Button>
-          <Button icon={Play} variant="brand" onClick={run} title="Save, then open the Playground">
+          <Button icon={Play} variant="brand" onClick={run} tip="Save, then open the Playground">
             Run in Playground
           </Button>
         </div>
@@ -407,16 +552,14 @@ function EditorBody({ name, doc: loaded, onRename, current }: EditorProps) {
               errors={errors}
               hot={hot}
               selected={visibleSelection}
-              onSelect={select}
+              onSelect={setSelected}
               onChange={change}
-              onMove={(d) => dispatch({ type: "move", doc: d })}
-              onMoved={(before) => dispatch({ type: "moved", before })}
               onOpenPalette={setAnchor}
+              onContextMenu={contextMenu}
               onDropNode={(payload, at) => {
                 const pick = JSON.parse(payload) as Pick
-                const d = live.current.doc
-                const node = createNode(pick, nextId(d), snap(at))
-                change({ ...d, nodes: [...d.nodes, node] })
+                const node = createNode(pick, allocate(1)[0] as string, snap(at))
+                change((doc) => ({ ...doc, nodes: [...doc.nodes, node] }))
                 setSelected([node.id])
               }}
               fn={fn}
@@ -632,7 +775,7 @@ function FlowPanel({
               </button>
             </dd>
             <dt className="text-muted-foreground">Writes</dt>
-            <dd className="truncate" title={path}>
+            <dd className="truncate" data-tip={path}>
               {path}
             </dd>
             <dt className="text-muted-foreground">Nodes</dt>
@@ -666,6 +809,7 @@ function FlowPanel({
             ["Save", "Ctrl S"],
             ["Undo, redo", "Ctrl Z, Ctrl Shift Z"],
             ["Copy, paste", "Ctrl C, Ctrl V"],
+            ["Duplicate", "Ctrl D"],
             ["Delete selection", "Delete"],
             ["Select several", "Shift drag"],
           ] as const

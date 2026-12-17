@@ -1,7 +1,16 @@
 import type { Trigger } from "@bydefeat/defeat.studio/core"
-import { ArrowLeft, LayoutTemplate, Pencil, Plus, Trash2, Workflow } from "lucide-react"
+import {
+  ArrowLeft,
+  CopyPlus,
+  LayoutTemplate,
+  Pencil,
+  Plus,
+  SquareArrowOutUpRight,
+  Trash2,
+  Workflow,
+} from "lucide-react"
 import { useState } from "react"
-import { Button, cx, IconButton, Popover } from "../components/ui"
+import { Button, cx, IconButton, Popover, useContextMenu } from "../components/ui"
 import { focusOnMount } from "./fields"
 import { FLOW_NAME, TRIGGER_KINDS, triggerSummary } from "./graph"
 import { TRIGGER_ICONS } from "./meta"
@@ -134,6 +143,7 @@ function Row({
   taken,
   onOpen,
   onRename,
+  onDuplicate,
   onDelete,
 }: {
   entry: Entry
@@ -141,11 +151,19 @@ function Row({
   taken: Set<string>
   onOpen: () => void
   onRename: (to: string) => Promise<string | undefined>
+  onDuplicate: () => void
   onDelete: () => Promise<void>
 }) {
   const [mode, setMode] = useState<"rename" | "delete">()
   const [draft, setDraft] = useState(entry.name)
   const [error, setError] = useState<string>()
+  const menu = useContextMenu([
+    { key: "open", label: "Open", icon: SquareArrowOutUpRight, onSelect: onOpen },
+    { key: "rename", label: "Rename", icon: Pencil, onSelect: () => setMode("rename") },
+    { key: "duplicate", label: "Duplicate", icon: CopyPlus, onSelect: onDuplicate },
+    { type: "separator" },
+    { key: "delete", label: "Delete", icon: Trash2, danger: true, onSelect: () => setMode("delete") },
+  ])
   const Icon = entry.trigger ? TRIGGER_ICONS[entry.trigger.kind] : Workflow
   if (mode === "rename")
     return (
@@ -197,6 +215,7 @@ function Row({
         type="button"
         onClick={onOpen}
         onDoubleClick={() => setMode("rename")}
+        onContextMenu={menu}
         className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2 text-left"
         aria-current={active ? "page" : undefined}
       >
@@ -228,6 +247,7 @@ export function Sidebar({
   onCreate,
   onTemplates,
   onRename,
+  onDuplicate,
   onDelete,
 }: {
   entries?: Entry[]
@@ -236,6 +256,7 @@ export function Sidebar({
   onCreate: (kind: Trigger["kind"], name: string) => Promise<string | undefined>
   onTemplates: () => void
   onRename: (from: string, to: string) => Promise<string | undefined>
+  onDuplicate: (name: string) => void
   onDelete: (name: string) => Promise<void>
 }) {
   const taken = new Set((entries ?? []).map((e) => e.name))
@@ -254,6 +275,7 @@ export function Sidebar({
             taken={taken}
             onOpen={() => onOpen(e.name)}
             onRename={(to) => onRename(e.name, to)}
+            onDuplicate={() => onDuplicate(e.name)}
             onDelete={() => onDelete(e.name)}
           />
         ))}

@@ -71,7 +71,7 @@ export function VarPicker({ onPick, className }: { onPick: (code: string) => voi
       <button
         type="button"
         aria-label="Insert a variable"
-        title="Insert a variable"
+        data-tip="Insert a variable"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen(!open)}
         className={cx(

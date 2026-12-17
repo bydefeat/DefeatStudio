@@ -128,6 +128,11 @@ export function Flows({ file }: { file?: string }) {
             return (e as Error).message
           }
         }}
+        onDuplicate={async (n) => {
+          const source =
+            n === name && current.current.doc ? current.current.doc : await readFlow(n).catch(() => undefined)
+          if (source) await create([{ ...source, name: uniqueName(`${n}-copy`, taken()) }])
+        }}
         onDelete={async (n) => {
           await api.deleteFlow(n)
           const list = await refresh()
