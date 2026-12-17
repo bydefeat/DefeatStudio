@@ -141,8 +141,13 @@ const setCode = async (page: Page, code: string) => {
   await page.keyboard.insertText(code)
 }
 
+const choose = async (page: Page, label: string, option: string | RegExp) => {
+  await page.getByLabel(label, { exact: true }).click()
+  await page.getByRole("option", { name: option, exact: typeof option === "string" }).click()
+}
+
 const setTrigger = async (page: Page, type: string, name?: string) => {
-  await page.getByLabel("Trigger").selectOption(type)
+  await choose(page, "Trigger", type === "" ? "Prefix command" : type === "interactionCreate" ? "Interaction or slash command" : type)
   if (name !== undefined) await page.getByLabel(type === "" ? "Command name" : "Custom ID or command name").fill(name)
 }
 
@@ -173,7 +178,7 @@ const playground = async (page: Page) => {
   check(
     "project commands listed",
     (await page.locator("[data-commands]").getAttribute("data-commands")) === "4" &&
-      (await page.getByTitle("commands/ping.ds").count()) === 1,
+      (await page.locator('[data-tip="commands/ping.ds"]').count()) === 1,
   )
 
   writeFileSync(join(project, "commands/hello.ds"), "Hello from a file")
@@ -181,7 +186,7 @@ const playground = async (page: Page) => {
   check("file changes are noticed", true)
   await page.getByRole("button", { name: "Files changed, reload project" }).click()
   await page.waitForSelector('[data-commands="5"]', { timeout: 30000 })
-  check("reload project loads the new file", await page.getByTitle("commands/hello.ds").isVisible())
+  check("reload project loads the new file", await page.locator('[data-tip="commands/hello.ds"]').isVisible())
   const hello = await say(page, "!hello")
   check("project .ds command runs", hello.at(-1)?.content === "Hello from a file", hello)
 
@@ -265,10 +270,10 @@ const playground = async (page: Page) => {
     (await page.locator("[data-turn]").count()) === before + 1 && again.length === 2,
   )
 
-  await page.getByLabel("Filter by command").selectOption("countdown")
+  await choose(page, "Filter by command", "countdown")
   const runs = page.locator("[data-run]")
   check("trace filter by command", (await runs.count()) === 2, await runs.count())
-  await page.getByLabel("Filter by command").selectOption("")
+  await choose(page, "Filter by command", "All commands")
 
   const tryEx = guide("control", "$try", 1)
   await example(page, "error caught by $try", tryEx)
@@ -303,10 +308,10 @@ const playground = async (page: Page) => {
 
   await setTrigger(page, "", "who")
   await setCode(page, "I am $username")
-  await page.getByLabel("Acting user").selectOption("bob")
+  await choose(page, "Acting user", /bob/i)
   const who = await say(page, "!who")
   check("user switcher acts as bob", who.at(-1)?.content === "I am bob", who)
-  await page.getByLabel("Acting user").selectOption("alice")
+  await choose(page, "Acting user", /alice/i)
 
   await setTrigger(page, "", "log")
   await setCode(page, "$log[hello from the log]logged")

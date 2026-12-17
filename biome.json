@@ -15,6 +15,10 @@
   "linter": { "rules": { "preset": "recommended", "suspicious": { "noConfusingVoidType": "off" } } },
   "overrides": [
     {
+      "includes": ["packages/studio-ui/src/components/ui/**"],
+      "linter": { "rules": { "a11y": { "useSemanticElements": "off", "useKeyWithClickEvents": "off" } } }
+    },
+    {
       "includes": ["packages/sim/src/**"],
       "linter": { "rules": { "suspicious": { "noExplicitAny": "off" }, "style": { "noNonNullAssertion": "off" } } }
     }

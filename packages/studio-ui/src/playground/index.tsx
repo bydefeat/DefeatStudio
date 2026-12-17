@@ -12,6 +12,7 @@ import {
 } from "react"
 import { CodeEditor, type CodeSpan } from "../components/code-editor"
 import { clock, lineCol, type TraceRun, TraceTree, useTraceRuns } from "../components/trace-tree"
+import { Select, toast } from "../components/ui"
 import { ApiError, api, type CheckError, type FileInfo, type SimReplies } from "../lib/api"
 import { useProject } from "../lib/project"
 import { useServer } from "../lib/ws"
@@ -58,9 +59,14 @@ function Install() {
       </p>
       <button
         type="button"
-        onClick={() => navigator.clipboard?.writeText(command)}
+        onClick={() =>
+          navigator.clipboard
+            ?.writeText(command)
+            .then(() => toast.success("Command copied"))
+            .catch(() => {})
+        }
         className="flex items-center gap-2 rounded-md bg-(--dc-input) px-3 py-1.5 text-sm text-(--dc-header) hover:brightness-95"
-        title="Copy"
+        data-tip="Copy"
       >
         {command}
         <Copy className="size-3.5 text-(--dc-muted)" />
@@ -417,22 +423,18 @@ export function Playground() {
     <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col border-b lg:border-r lg:border-b-0">
         <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-panel px-3">
-          <select
+          <Select
             aria-label="Trigger"
             value={type}
-            onChange={(e) => setType(e.target.value)}
-            className="h-7 max-w-56 rounded-md border bg-background px-1.5 text-[13px]"
-          >
-            <option value="">Prefix command</option>
-            <option value="interactionCreate">Interaction or slash command</option>
-            <optgroup label="Event">
-              {triggerEvents.map((e) => (
-                <option key={e} value={e}>
-                  {e}
-                </option>
-              ))}
-            </optgroup>
-          </select>
+            onChange={setType}
+            searchable
+            className="w-auto max-w-56"
+            options={[
+              { value: "", label: "Prefix command" },
+              { value: "interactionCreate", label: "Interaction or slash command" },
+              ...triggerEvents.map((e) => ({ value: e, label: e, group: "Events" })),
+            ]}
+          />
           {(type === "" || type === "interactionCreate") && (
             <label className="flex h-7 min-w-0 items-center rounded-md border bg-background pl-2 focus-within:border-brand">
               {type === "" && <span className="text-muted-foreground">!</span>}
@@ -462,7 +464,7 @@ export function Playground() {
             className={`ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs hover:bg-accent disabled:opacity-40 ${
               changed ? "bg-brand/10 text-brand" : "text-muted-foreground hover:text-foreground"
             }`}
-            title="Load the project's commands and flows again, with the code in the editor"
+            data-tip="Load the project's commands and flows again, with the code in the editor"
           >
             <RefreshCw className={`size-3.5 ${starting ? "animate-spin" : ""}`} />
             {changed ? "Files changed, reload project" : "Reload project"}
@@ -478,13 +480,13 @@ export function Playground() {
             editor
           </span>
           {commandFiles.map((f) => (
-            <span key={f.path} className="flex items-center gap-1" title={f.path}>
+            <span key={f.path} className="flex items-center gap-1" data-tip={f.path}>
               <FileCode2 className="size-3" />
               {f.path.replace(/^commands\//, "")}
             </span>
           ))}
           {flowFiles.map((f) => (
-            <span key={f.path} className="flex items-center gap-1" title={f.path}>
+            <span key={f.path} className="flex items-center gap-1" data-tip={f.path}>
               <Workflow className="size-3" />
               {commandName(f.path)}
             </span>

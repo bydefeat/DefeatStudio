@@ -33,7 +33,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { cx, IconButton, Popover, Segmented, Switch } from "../components/ui"
+import { cx, IconButton, Popover, Segmented, SplitPane, Switch } from "../components/ui"
 import { AddMenu, Block, ComponentList, EmbedEditor, embedSummary, List, MODAL_INPUTS, reveal, V2_TOP } from "./blocks"
 import { IdContext, IssueStore, IssuesContext, TextField } from "./fields"
 import { create, EPHEMERAL, hexColor, label, nextId, put, SILENT, toClassic, toV2 } from "./model"
@@ -317,10 +317,12 @@ const withoutKey = <T extends object>(o: T, key: keyof T): T => {
 
 function IssuesButton({ issues }: { issues: Issue[] }) {
   const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
   const ok = issues.length === 0
   return (
-    <div className="relative">
+    <>
       <button
+        ref={anchor}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -334,8 +336,15 @@ function IssuesButton({ issues }: { issues: Issue[] }) {
         {ok ? <CircleCheck className="size-3.5" /> : <CircleExclamationPoint className="size-3.5" />}
         {ok ? "Valid" : `${issues.length} issue${issues.length === 1 ? "" : "s"}`}
       </button>
-      <Popover open={open} onClose={() => setOpen(false)} className="top-full right-0 mt-1 w-[360px]">
-        <div role="dialog" aria-label="Issues" className="grid max-h-96 overflow-y-auto p-1">
+      <Popover
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={anchor}
+        align="end"
+        label="Issues"
+        className="w-[360px]"
+      >
+        <div className="grid min-h-0 overflow-y-auto p-1">
           {issues.map((i) => (
             <button
               key={`${i.path}|${i.message}`}
@@ -352,7 +361,7 @@ function IssuesButton({ issues }: { issues: Issue[] }) {
           ))}
         </div>
       </Popover>
-    </div>
+    </>
   )
 }
 
@@ -451,8 +460,8 @@ export function MessageEditor({
   return (
     <IssuesContext value={store}>
       <IdContext value={id}>
-        <div ref={root} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-panel px-3">
+        <div ref={root} className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-panel px-3 py-1.5">
             {start}
             {doc.kind === "message" ? (
               <>
@@ -496,15 +505,22 @@ export function MessageEditor({
               </span>
             )}
             <div className="ml-auto flex items-center gap-1">
-              <IconButton icon={Undo2} label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo} />
-              <IconButton icon={Redo2} label="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo} />
+              <IconButton icon={Undo2} label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={undo} />
+              <IconButton icon={Redo2} label="Redo" shortcut="Ctrl+Shift+Z" disabled={!canRedo} onClick={redo} />
               <div className="mx-1 h-4 w-px bg-border" />
               <IssuesButton issues={issues} />
               {end}
             </div>
           </div>
-          <div className="flex min-h-0 flex-1">
-            <section className="min-w-[380px] flex-1 overflow-y-auto pb-24" aria-label="Message structure">
+          <SplitPane
+            stackBelow={860}
+            defaultSize={46}
+            min={320}
+            storageKey="designer.split"
+            label="Resize preview"
+            secondClassName="max-w-[calc(100%-320px)]"
+          >
+            <section className="min-h-0 flex-1 overflow-y-auto pb-24" aria-label="Message structure">
               {doc.kind === "message" ? (
                 <>
                   <div className="px-4 empty:hidden">
@@ -517,7 +533,7 @@ export function MessageEditor({
               )}
             </section>
             <PreviewPane doc={deferred} onChange={change} />
-          </div>
+          </SplitPane>
         </div>
       </IdContext>
     </IssuesContext>

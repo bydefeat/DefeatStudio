@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react"
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
-import { Button, cx, IconButton, Input, Segmented } from "../components/ui"
+import { Button, cx, IconButton, Input, type MenuItem, Tabs, toast, useContextMenu } from "../components/ui"
 import { ApiError, api, type CheckError } from "../lib/api"
 import { mapStrings, put, SAMPLES, sample, substitute, usedVars } from "./model"
 
@@ -226,7 +226,7 @@ function SampleValues({ doc, onChange }: { doc: DesignerDoc; onChange: (doc: Des
                   "w-[42%] min-w-0 truncate text-[12px]",
                   used.includes(n) ? "text-brand" : "text-muted-foreground line-through",
                 )}
-                title={used.includes(n) ? n : `${n} is not used anymore`}
+                data-tip={used.includes(n) ? undefined : `${n} is not used anymore`}
               >
                 {n}
               </label>
@@ -306,17 +306,62 @@ export const PreviewPane = memo(function PreviewPane({
   const check = useCheck(code)
   const [copied, copy] = useCopy()
   const dark = theme === "dark"
+  const menu = useContextMenu((): MenuItem[] => {
+    const selection = getSelection()?.toString() ?? ""
+    return [
+      ...(selection
+        ? [
+            {
+              key: "selection",
+              label: "Copy selection",
+              icon: Copy,
+              hint: "Ctrl+C",
+              onSelect: () => navigator.clipboard.writeText(selection).catch(() => {}),
+            },
+            { type: "separator" as const },
+          ]
+        : []),
+      {
+        key: "code",
+        label: "Copy code",
+        icon: Copy,
+        onSelect: () => {
+          copy("code", code)
+          toast.success("Code copied")
+        },
+      },
+      {
+        key: "json",
+        label: "Copy JSON",
+        icon: Copy,
+        onSelect: () => {
+          copy("json", json)
+          toast.success("JSON copied")
+        },
+      },
+      { type: "separator" },
+      {
+        key: "theme",
+        label: dark ? "Preview in light theme" : "Preview in dark theme",
+        icon: dark ? Sun : Moon,
+        onSelect: () => setTheme(dark ? "light" : "dark"),
+      },
+      {
+        key: "width",
+        label: width === "mobile" ? "Desktop width" : "Mobile width",
+        icon: width === "mobile" ? Monitor : Smartphone,
+        onSelect: () => setWidth(width === "mobile" ? "desktop" : "mobile"),
+      },
+    ]
+  })
   return (
-    <aside
-      aria-label="Preview and output"
-      className="flex w-[46%] max-w-[760px] min-w-[360px] shrink-0 flex-col border-l bg-background"
-    >
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2">
-        <Segmented
+    <aside aria-label="Preview and output" onContextMenu={menu} className="flex min-h-0 flex-1 flex-col bg-background">
+      <div className="flex h-10 shrink-0 items-stretch gap-2 border-b px-2">
+        <Tabs
           label="Output"
           value={tab}
           onChange={setTab}
-          options={[
+          items={[
             { value: "preview", label: "Preview" },
             {
               value: "code",

@@ -33,7 +33,7 @@ import {
   UserRound,
 } from "lucide-react"
 import { memo, type ReactNode, use, useEffect, useId, useRef, useState } from "react"
-import { Button, cx, Field, Menu, Popover, Segmented, Select } from "../components/ui"
+import { Button, cx, DropdownMenu, Field, Segmented, Select, useContextMenu } from "../components/ui"
 import { Check, ColorField, DateField, IdContext, NumberField, TextField, useErrors, useNested } from "./fields"
 import { create, emojiText, hexColor, move, parseEmoji, put } from "./model"
 
@@ -113,9 +113,43 @@ export function Block({
     return () => removeEventListener("designer-reveal", on)
   }, [path])
   const c = controls
+  const menu = useContextMenu(() => [
+    {
+      key: "toggle",
+      label: open ? `Collapse ${title}` : `Expand ${title}`,
+      icon: open ? ChevronRight : ChevronDown,
+      disabled: !children,
+      onSelect: () => setOpen(!open),
+    },
+    ...(c
+      ? [
+          { type: "separator" as const },
+          {
+            key: "up",
+            label: "Move up",
+            icon: ChevronUp,
+            hint: "Alt+↑",
+            disabled: c.index === 0,
+            onSelect: () => c.onMove(c.index - 1),
+          },
+          {
+            key: "down",
+            label: "Move down",
+            icon: ChevronDown,
+            hint: "Alt+↓",
+            disabled: c.index === c.count - 1,
+            onSelect: () => c.onMove(c.index + 1),
+          },
+          ...(c.onDuplicate ? [{ key: "duplicate", label: "Duplicate", icon: CopyPlus, onSelect: c.onDuplicate }] : []),
+          { type: "separator" as const },
+          { key: "remove", label: `Remove ${title}`, icon: Trash, danger: true, onSelect: c.onRemove },
+        ]
+      : []),
+  ])
   return (
     <li
       data-path={path}
+      onContextMenu={menu}
       draggable={armed}
       onPointerDown={(e) => {
         setArmed(!!c && (e.target as Element).closest("[data-grip]")?.parentElement === e.currentTarget)
@@ -202,7 +236,11 @@ export function Block({
           </span>
           <span className="shrink-0 font-medium">{title}</span>
           {summary && <span className="min-w-0 truncate text-muted-foreground">{summary}</span>}
-          {nested && <span className="ml-auto size-1.5 shrink-0 rounded-full bg-danger" title="Has issues" />}
+          {nested && (
+            <span className="ml-auto size-1.5 shrink-0 rounded-full bg-danger" data-tip="Has issues">
+              <span className="sr-only">Has issues</span>
+            </span>
+          )}
         </button>
         {c && (
           <div className="flex items-center opacity-0 transition-opacity group-focus-within/head:opacity-100 group-hover/head:opacity-100">
@@ -254,7 +292,7 @@ function HeadButton({
     <button
       type="button"
       aria-label={label}
-      title={label}
+      data-tip={label}
       disabled={disabled}
       onClick={onClick}
       className={cx(
@@ -395,7 +433,6 @@ export function AddMenu({
   disabled?: boolean
   className?: string
 }) {
-  const [open, setOpen] = useState(false)
   if (types.length === 1 && types[0])
     return (
       <Button
@@ -409,32 +446,20 @@ export function AddMenu({
       </Button>
     )
   return (
-    <div className={cx("relative", className)}>
-      <Button
-        variant="ghost"
-        icon={Plus}
-        disabled={disabled}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
+    <DropdownMenu
+      label={label}
+      items={types.map((t) => ({
+        key: String(t.key),
+        label: t.label ?? META[t.key]?.name ?? `Type ${t.key}`,
+        icon: META[t.key]?.icon,
+        disabled: t.disabled,
+      }))}
+      onPick={(k) => onAdd(Number(k))}
+    >
+      <Button variant="ghost" icon={Plus} disabled={disabled} className={className}>
         {label}
       </Button>
-      <Popover open={open} onClose={() => setOpen(false)} className="top-full left-0 mt-1">
-        <Menu
-          items={types.map((t) => ({
-            key: String(t.key),
-            label: t.label ?? META[t.key]?.name ?? `Type ${t.key}`,
-            icon: META[t.key]?.icon,
-            disabled: t.disabled,
-          }))}
-          onPick={(k) => {
-            setOpen(false)
-            onAdd(Number(k))
-          }}
-        />
-      </Popover>
-    </div>
+    </DropdownMenu>
   )
 }
 
@@ -814,13 +839,12 @@ function SelectEditor({
       <Grid>
         {!modal && (
           <Field label="Kind" className="wide">
-            <Select aria-label="Select kind" value={c.type} onChange={(e) => changeType(Number(e.target.value))}>
-              {SELECTS.map((t) => (
-                <option key={t} value={t}>
-                  {META[t]?.name}
-                </option>
-              ))}
-            </Select>
+            <Select
+              aria-label="Select kind"
+              value={c.type}
+              onChange={changeType}
+              options={SELECTS.map((t) => ({ value: t, label: META[t]?.name ?? String(t), icon: META[t]?.icon }))}
+            />
           </Field>
         )}
         <TextField
@@ -1196,20 +1220,14 @@ function LabelEditor({ c, set, path }: { c: Component; set: (c: Component) => vo
           <Select
             aria-label="Input kind"
             value={inner?.type ?? 4}
-            onChange={(e) => {
-              const t = Number(e.target.value)
+            onChange={(t) =>
               set({
                 ...c,
                 component: { ...create(t, id), ...(inner?.custom_id ? { custom_id: inner.custom_id } : {}) },
               })
-            }}
-          >
-            {MODAL_INPUTS.map((t) => (
-              <option key={t} value={t}>
-                {META[t]?.name}
-              </option>
-            ))}
-          </Select>
+            }
+            options={MODAL_INPUTS.map((t) => ({ value: t, label: META[t]?.name ?? String(t), icon: META[t]?.icon }))}
+          />
         </Field>
       </Grid>
       <div data-path={`${path}.component`} className="grid gap-3">

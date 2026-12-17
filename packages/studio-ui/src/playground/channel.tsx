@@ -8,8 +8,9 @@ import {
   type Reply,
   type World,
 } from "@bydefeat/defeat.preview"
-import { CornerDownLeft, Hash, RotateCcw, Zap } from "lucide-react"
+import { Braces, Copy, CornerDownLeft, Hash, RotateCcw, SendHorizontal, Zap } from "lucide-react"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { type MenuItem, Select, toast, useContextMenu } from "../components/ui"
 import { EventMenu } from "./events"
 
 export type Turn =
@@ -47,7 +48,37 @@ interface ChannelProps extends ChannelActions {
 
 const actor = (world: World, name: string) => world.users.find((u) => u.name === name) ?? world.author
 
+const copy = (label: string, text: string) => () =>
+  navigator.clipboard
+    .writeText(text)
+    .then(() => toast.success(`${label} copied`))
+    .catch(() => {})
+
 function TurnView({ turn, world, actions }: { turn: Turn; world: World; actions: ChannelActions }) {
+  const menu = useContextMenu((): MenuItem[] => {
+    if (turn.kind === "note") return []
+    const text = turn.replies
+      .map((r) => (typeof r === "string" ? r : ((r as { content?: string }).content ?? "")))
+      .filter(Boolean)
+      .join("\n\n")
+    const input = turn.input
+    return [
+      ...(input !== undefined
+        ? [
+            { key: "again", label: "Send again", icon: SendHorizontal, onSelect: () => actions.send(input) },
+            { key: "input", label: "Copy message", icon: Copy, onSelect: copy("Message", input) },
+          ]
+        : []),
+      { key: "text", label: "Copy reply text", icon: Copy, disabled: !text, onSelect: copy("Reply text", text) },
+      {
+        key: "json",
+        label: "Copy reply JSON",
+        icon: Braces,
+        disabled: !turn.replies.length,
+        onSelect: copy("Reply JSON", JSON.stringify(turn.replies, null, 2)),
+      },
+    ]
+  })
   if (turn.kind === "note")
     return (
       <div
@@ -60,7 +91,7 @@ function TurnView({ turn, world, actions }: { turn: Turn; world: World; actions:
     )
   const author = actor(world, turn.user)
   return (
-    <div data-turn={turn.id}>
+    <article data-turn={turn.id} onContextMenu={menu}>
       {turn.event && (
         <div className="flex items-center gap-2 pt-3 pr-4 pl-[72px] text-sm text-(--dc-muted)">
           <Zap className="size-4 text-[#f0b232]" />
@@ -89,7 +120,7 @@ function TurnView({ turn, world, actions }: { turn: Turn; world: World; actions:
           {turn.error}
         </div>
       )}
-    </div>
+    </article>
   )
 }
 
@@ -128,28 +159,29 @@ export function Channel(props: ChannelProps) {
         )}
         <div className="ml-auto flex items-center gap-1">
           {world && (
-            <label className="flex h-7 items-center gap-1.5 rounded-md px-1.5 text-xs text-(--dc-muted) hover:bg-(--dc-chip)">
+            <div className="flex h-7 items-center gap-1 rounded-md pl-1.5 text-xs text-(--dc-muted) hover:bg-(--dc-chip)">
               Acting as
-              <select
+              <Select
+                bare
                 aria-label="Acting user"
                 value={user}
-                onChange={(e) => setUser(e.target.value)}
-                className="cursor-pointer rounded bg-transparent font-medium text-(--dc-header) outline-none"
-              >
-                {world.users.map((u) => (
-                  <option key={u.id} value={u.name}>
-                    {u.displayName ?? u.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={setUser}
+                align="end"
+                options={world.users.map((u) => ({
+                  value: u.name,
+                  label: u.displayName ?? u.name,
+                  description: u.displayName ? u.name : undefined,
+                }))}
+                className="font-medium text-(--dc-header)"
+              />
+            </div>
           )}
           <EventMenu onFire={props.fire} disabled={!!disabled || busy} />
           <button
             type="button"
             onClick={props.reset}
             disabled={!!disabled || busy}
-            title="Clear the channel and start a fresh session with the same commands"
+            data-tip="Clear the channel and start a fresh session with the same commands"
             className="flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-(--dc-muted) hover:bg-(--dc-chip) hover:text-(--dc-header) disabled:opacity-40"
           >
             <RotateCcw className="size-3.5" />

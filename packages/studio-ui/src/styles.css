@@ -66,3 +66,66 @@ body {
 * {
   @apply border-border;
 }
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent;
+}
+
+@keyframes ui-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes ui-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ui-toast {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+.ui-pop {
+  animation: ui-pop 110ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.ui-pop[data-side="bottom"] {
+  transform-origin: top;
+}
+
+.ui-pop[data-side="top"] {
+  transform-origin: bottom;
+}
+
+.ui-pop[data-side="right"] {
+  transform-origin: left;
+}
+
+.ui-pop[data-side="left"] {
+  transform-origin: right;
+}
+
+.ui-fade,
+.ui-tip {
+  animation: ui-fade 120ms ease-out;
+}
+
+.ui-toast {
+  animation: ui-toast 180ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-pop,
+  .ui-fade,
+  .ui-tip,
+  .ui-toast {
+    animation: none;
+  }
+}

@@ -3,6 +3,8 @@ import {
   AppWindow,
   Check,
   Copy,
+  CopyPlus,
+  ExternalLink,
   FilePlus,
   LayoutTemplate,
   LoaderCircle,
@@ -13,10 +15,20 @@ import {
   Save,
   Trash,
   TriangleAlert,
-  X,
 } from "lucide-react"
 import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Button, cx, IconButton, Input, Kbd, Menu, Popover } from "../components/ui"
+import {
+  Button,
+  confirm,
+  cx,
+  DropdownMenu,
+  IconButton,
+  Input,
+  Kbd,
+  type MenuItem,
+  toast,
+  useContextMenu,
+} from "../components/ui"
 import { api } from "../lib/api"
 import { go } from "../lib/route"
 import { useServer } from "../lib/ws"
@@ -100,6 +112,7 @@ const Sidebar = memo(function Sidebar({
   onCreate,
   onRename,
   onDelete,
+  onDuplicate,
   onTemplates,
   loading,
   creating,
@@ -111,43 +124,64 @@ const Sidebar = memo(function Sidebar({
   onCreate: (kind: "message" | "modal", name: string) => void
   onRename: (path: string, name: string) => void
   onDelete: (path: string) => void
+  onDuplicate: (path: string) => void
   onTemplates: () => void
   loading: boolean
   creating: "message" | "modal" | null
   setCreating: (kind: "message" | "modal" | null) => void
 }) {
-  const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
-  const [deleting, setDeleting] = useState<string | null>(null)
+  const ask = (path: string) =>
+    confirm({
+      title: `Delete ${docName(path)}?`,
+      body: "The file is removed from your project. This cannot be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    }).then((ok) => ok && onDelete(path))
   const taken = entries.map((e) => e.path)
+  const newItems: MenuItem[] = [
+    { key: "message", label: "New message", icon: MessageSquare, onSelect: () => setCreating("message") },
+    { key: "modal", label: "New modal", icon: AppWindow, onSelect: () => setCreating("modal") },
+    { key: "templates", label: "From a template", icon: LayoutTemplate, onSelect: onTemplates },
+  ]
+  const listMenu = useContextMenu(() => newItems)
+  const itemMenu = useContextMenu((ev): MenuItem[] => {
+    const e = entries.find((x) => x.path === (ev.currentTarget as HTMLElement).dataset.entry)
+    if (!e) return []
+    const name = docName(e.path)
+    return [
+      { key: "open", label: "Open", icon: ExternalLink, onSelect: () => go("designer", e.path) },
+      { key: "rename", label: "Rename", icon: Pencil, hint: "F2", onSelect: () => setRenaming(e.path) },
+      { key: "duplicate", label: "Duplicate", icon: CopyPlus, disabled: e.broken, onSelect: () => onDuplicate(e.path) },
+      {
+        key: "copy",
+        label: "Copy file path",
+        icon: Copy,
+        onSelect: () =>
+          navigator.clipboard
+            .writeText(e.path)
+            .then(() => toast.success("Path copied"))
+            .catch(() => {}),
+      },
+      { type: "separator" },
+      {
+        key: "delete",
+        label: `Delete ${name}`,
+        icon: Trash,
+        danger: true,
+        hint: "Del",
+        onSelect: () => ask(e.path),
+      },
+    ]
+  })
   return (
-    <nav aria-label="Messages" className="flex w-60 shrink-0 flex-col border-r bg-panel">
+    <nav aria-label="Messages" className="flex w-60 shrink-0 flex-col border-r bg-panel" onContextMenu={listMenu}>
       <div className="flex h-11 shrink-0 items-center gap-1.5 border-b pr-2 pl-3">
         <h2 className="text-[12.5px] font-semibold">Messages</h2>
         <span className="text-[11.5px] text-muted-foreground tabular-nums">{entries.length}</span>
-        <div className="relative ml-auto">
-          <IconButton
-            icon={Plus}
-            label="New message or modal"
-            aria-haspopup="menu"
-            aria-expanded={menu}
-            onClick={() => setMenu(!menu)}
-          />
-          <Popover open={menu} onClose={() => setMenu(false)} className="top-full right-0 mt-1">
-            <Menu
-              items={[
-                { key: "message", label: "New message", icon: MessageSquare },
-                { key: "modal", label: "New modal", icon: AppWindow },
-                { key: "templates", label: "From a template", icon: LayoutTemplate },
-              ]}
-              onPick={(k) => {
-                setMenu(false)
-                if (k === "templates") onTemplates()
-                else setCreating(k as "message" | "modal")
-              }}
-            />
-          </Popover>
-        </div>
+        <DropdownMenu items={newItems} align="end" label="New">
+          <IconButton icon={Plus} label="New message or modal" className="ml-auto" />
+        </DropdownMenu>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
         {creating && (
@@ -193,34 +227,19 @@ const Sidebar = memo(function Sidebar({
                   />
                 </li>
               )
-            if (deleting === e.path)
-              return (
-                <li key={e.path} className="grid gap-2 rounded-md bg-danger/8 px-2.5 py-2">
-                  <p className="text-[12px] leading-4">
-                    Delete <strong className="font-semibold">{name}</strong>? The file is removed from your project.
-                  </p>
-                  <div className="flex gap-1.5">
-                    <Button
-                      variant="danger"
-                      autoFocus
-                      className="h-6"
-                      onClick={() => {
-                        setDeleting(null)
-                        onDelete(e.path)
-                      }}
-                    >
-                      Delete
-                    </Button>
-                    <Button variant="ghost" className="h-6" onClick={() => setDeleting(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </li>
-              )
             return (
-              <li key={e.path} className="group/item relative">
+              <li key={e.path} className="group/item relative" data-entry={e.path} onContextMenu={itemMenu}>
                 <a
                   href={`#/designer/${e.path}`}
+                  onKeyDown={(ev) => {
+                    if (ev.key === "F2") {
+                      ev.preventDefault()
+                      setRenaming(e.path)
+                    } else if (ev.key === "Delete") {
+                      ev.preventDefault()
+                      ask(e.path)
+                    }
+                  }}
                   aria-current={current === e.path ? "page" : undefined}
                   className={cx(
                     "flex h-8 items-center gap-2 rounded-md pr-2 pl-2 outline-none group-focus-within/item:pr-16 group-hover/item:pr-16 focus-visible:ring-2 focus-visible:ring-brand/50",
@@ -232,7 +251,9 @@ const Sidebar = memo(function Sidebar({
                   <Icon className={cx("size-3.5 shrink-0", e.broken ? "text-danger" : "text-muted-foreground")} />
                   <span className="truncate">{name}</span>
                   {changed && (
-                    <span className="ml-auto size-1.5 shrink-0 rounded-full bg-brand" title="Unsaved changes" />
+                    <span className="ml-auto size-1.5 shrink-0 rounded-full bg-brand" data-tip="Unsaved changes">
+                      <span className="sr-only">Unsaved changes</span>
+                    </span>
                   )}
                 </a>
                 <div className="absolute top-0.5 right-1 hidden group-focus-within/item:flex group-hover/item:flex">
@@ -241,7 +262,7 @@ const Sidebar = memo(function Sidebar({
                     icon={Trash}
                     label={`Delete ${name}`}
                     className="hover:text-danger"
-                    onClick={() => setDeleting(e.path)}
+                    onClick={() => ask(e.path)}
                   />
                 </div>
               </li>
@@ -303,7 +324,6 @@ export function Designer({ file }: { file?: string }) {
   const [saving, setSaving] = useState(false)
   const [gallery, setGallery] = useState(false)
   const [creating, setCreating] = useState<"message" | "modal" | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
   const busy = useRef(new Set<string>())
   const written = useRef(new Map<string, Set<string>>())
   const write = useCallback(async (p: string, content: string) => {
@@ -374,7 +394,7 @@ export function Designer({ file }: { file?: string }) {
       return
     }
     if (m.kind === "delete") {
-      if (d?.saved) setNotice(`${docName(m.path)} was deleted on disk. Save to keep it.`)
+      if (d?.saved) toast(`${docName(m.path)} was deleted on disk`, { description: "Save to keep it." })
       setDrafts((all) => {
         const cur = all[m.path]
         return cur ? { ...all, [m.path]: { doc: cur.doc, saved: "" } } : all
@@ -395,17 +415,11 @@ export function Designer({ file }: { file?: string }) {
         }
         if (!isDirty(current)) {
           setDrafts((all) => ({ ...all, [m.path]: { doc, saved: incoming } }))
-          setNotice(`Reloaded ${docName(m.path)}, it changed on disk.`)
+          toast(`Reloaded ${docName(m.path)}`, { description: "It changed on disk." })
         } else setConflict(incoming)
       })
       .catch(() => {})
   })
-
-  useEffect(() => {
-    if (!notice) return
-    const t = setTimeout(() => setNotice(null), 4000)
-    return () => clearTimeout(t)
-  }, [notice])
 
   const dirtyList = useMemo(
     () =>
@@ -442,7 +456,7 @@ export function Designer({ file }: { file?: string }) {
       )
       setConflict(null)
     } catch (e) {
-      setNotice(`Could not save: ${(e as Error).message}`)
+      toast.error("Could not save", { description: (e as Error).message })
     } finally {
       busy.current.delete(path)
       setSaving(false)
@@ -520,10 +534,23 @@ export function Designer({ file }: { file?: string }) {
     if (path === p) go("designer")
   }
 
-  const fail = (e: Error) => setNotice(e.message)
+  const duplicate = async (p: string) => {
+    const d = draftsRef.current[p]
+    const doc = d ? d.doc : parseDoc(await api.read(p), p)
+    await create({
+      ...structuredClone(doc),
+      name: unique(
+        `${doc.name}-copy`,
+        entries.map((e) => e.path),
+      ),
+    })
+  }
+
+  const fail = (e: Error) => toast.error(e.message)
   const onCreate = useStable((kind: "message" | "modal", name: string) => create(emptyDoc(kind, name)).catch(fail))
   const onRename = useStable((p: string, name: string) => rename(p, name).catch(fail))
   const onDelete = useStable((p: string) => remove(p).catch(fail))
+  const onDuplicate = useStable((p: string) => duplicate(p).catch(fail))
   const openGallery = useCallback(() => setGallery(true), [])
   const taken = entries.map((e) => e.path)
   const [copied, copy] = useCopy()
@@ -540,6 +567,7 @@ export function Designer({ file }: { file?: string }) {
         onCreate={onCreate}
         onRename={onRename}
         onDelete={onDelete}
+        onDuplicate={onDuplicate}
         onTemplates={openGallery}
       />
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -582,7 +610,11 @@ export function Designer({ file }: { file?: string }) {
             start={
               <div className="mr-2 flex min-w-0 items-center gap-1.5">
                 <span className="truncate text-[13px] font-semibold">{docName(path)}</span>
-                {dirty && <span className="size-1.5 shrink-0 rounded-full bg-brand" title="Unsaved changes" />}
+                {dirty && (
+                  <span className="size-1.5 shrink-0 rounded-full bg-brand" data-tip="Unsaved changes">
+                    <span className="sr-only">Unsaved changes</span>
+                  </span>
+                )}
               </div>
             }
             end={
@@ -590,7 +622,7 @@ export function Designer({ file }: { file?: string }) {
                 <Button
                   icon={copied === "code" ? Check : Copy}
                   onClick={() => draft && copy("code", messageCode(draft.doc))}
-                  title="Copy the DefeatScript code"
+                  tip="Copy the DefeatScript code"
                 >
                   {copied === "code" ? "Copied" : "Copy code"}
                 </Button>
@@ -600,7 +632,8 @@ export function Designer({ file }: { file?: string }) {
                   disabled={saving || !dirty}
                   onClick={save}
                   aria-keyshortcuts="Control+S"
-                  title="Save (Ctrl+S)"
+                  tip="Save"
+                  shortcut="Ctrl+S"
                 >
                   {dirty ? "Save" : "Saved"}
                 </Button>
@@ -613,22 +646,6 @@ export function Designer({ file }: { file?: string }) {
           </div>
         ) : (
           <Welcome onCreate={(kind) => setCreating(kind)} onTemplates={() => setGallery(true)} />
-        )}
-        {notice && (
-          <div
-            role="status"
-            className="absolute bottom-4 left-1/2 z-30 flex max-w-[80%] -translate-x-1/2 items-center gap-3 rounded-lg bg-foreground px-3 py-2 text-[12.5px] text-background shadow-lg"
-          >
-            {notice}
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => setNotice(null)}
-              className="opacity-60 hover:opacity-100"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
         )}
       </div>
       <Gallery

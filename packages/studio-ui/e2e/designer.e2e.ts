@@ -81,14 +81,17 @@ const killTree = (child?: ChildProcess) => {
   else child.kill("SIGTERM")
 }
 
+const THEME = process.env.E2E_THEME === "dark" ? "dark" : "light"
 const shot = async (page: Page, name: string) => {
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `e2e-${name}.png`) })
+  if (!SHOTS) return
+  await page.waitForTimeout(220)
+  await page.screenshot({ path: join(SHOTS, `e2e-${name}${THEME === "dark" ? "-dark" : ""}.png`) })
 }
 
 const at = (page: Page, path: string) => page.locator(`[data-path="${path}"]`).first()
 const head = (page: Page, path: string) => at(page, path).locator(":scope > header")
 const input = (page: Page, path: string): Locator =>
-  at(page, path).locator('input:not([type="color"]):not([type="checkbox"]):not([type="radio"]), textarea').first()
+  at(page, path).locator("input, textarea").first()
 const preview = (page: Page) => page.locator('aside[aria-label="Preview and output"]')
 const issues = (page: Page) => page.locator("button", { hasText: /^(Valid|\d+ issues?)$/ }).first()
 const pause = (ms = 650) => new Promise((r) => setTimeout(r, ms))
@@ -105,7 +108,16 @@ const save = async (page: Page) => {
   await page.keyboard.press("ControlOrMeta+s")
   await page.getByRole("button", { name: "Saved" }).waitFor({ timeout: 5000 })
 }
-const tab = (page: Page, name: "Preview" | "Code" | "JSON") => preview(page).locator("label", { hasText: name }).click()
+const tab = (page: Page, name: "Preview" | "Code" | "JSON") => preview(page).getByRole("tab", { name }).click()
+const color = async (page: Page, path: string, hex: string) => {
+  await at(page, path).getByRole("button").first().click()
+  await page.getByLabel("Hex color").fill(hex)
+  await page.keyboard.press("Escape")
+}
+const choose = async (page: Page, trigger: Locator, option: string) => {
+  await trigger.click()
+  await page.getByRole("option", { name: option, exact: true }).click()
+}
 const addMenu = async (page: Page, scope: Locator, button: string, item: string) => {
   await scope.getByRole("button", { name: button, exact: true }).first().click()
   await page.getByRole("menuitem", { name: item, exact: true }).click()
@@ -154,9 +166,9 @@ async function create(page: Page) {
   await page.keyboard.press("ControlOrMeta+Shift+z")
   await page.keyboard.press("ControlOrMeta+Shift+z")
   check("Ctrl+Shift+Z redoes twice", (await input(page, "content").inputValue()) === "Second")
-  await page.getByRole("button", { name: "Undo (Ctrl+Z)" }).click()
+  await page.getByRole("button", { name: "Undo", exact: true }).click()
   check("undo button works", (await input(page, "content").inputValue()) === "First")
-  await page.getByRole("button", { name: "Redo (Ctrl+Shift+Z)" }).click()
+  await page.getByRole("button", { name: "Redo", exact: true }).click()
   check("redo button works", (await input(page, "content").inputValue()) === "Second")
 
   await input(page, "content").fill("x".repeat(2001))
@@ -184,8 +196,10 @@ async function embeds(page: Page) {
   await input(page, "embeds[0].title").fill("Big title")
   await input(page, "embeds[0].url").fill("https://example.com")
   await input(page, "embeds[0].description").fill("Some *description*")
-  await input(page, "embeds[0].color").fill("#ff0000")
-  await at(page, "embeds[0].timestamp").getByRole("button", { name: "Now" }).click()
+  await color(page, "embeds[0].color", "#ff0000")
+  await at(page, "embeds[0].timestamp").getByRole("button").first().click()
+  await page.getByRole("dialog", { name: "Pick a date" }).getByRole("button", { name: "Now" }).click()
+  await page.keyboard.press("Escape")
   await input(page, "embeds[0].thumbnail.url").fill("https://cdn.discordapp.com/embed/avatars/1.png")
   await input(page, "embeds[0].image.url").fill("https://cdn.discordapp.com/embed/avatars/2.png")
   await at(page, "embeds[0]").getByRole("button", { name: "Add field" }).click()
@@ -250,8 +264,8 @@ async function rows(page: Page) {
   await input(page, `${b}.custom_id`).fill("click_me")
   await preview(page).getByText("Click me").waitFor()
   check("button label in preview", true)
-  for (const style of ["Secondary", "Success", "Danger"]) await at(page, b).locator("label", { hasText: style }).click()
-  await at(page, b).locator("label", { hasText: "Link" }).click()
+  for (const style of ["Secondary", "Success", "Danger"]) await at(page, b).getByRole("radio", { name: style }).click()
+  await at(page, b).getByRole("radio", { name: "Link" }).click()
   await input(page, `${b}.url`).fill("https://example.com")
   await at(page, b).getByText("Disabled").click()
   await save(page)
@@ -261,7 +275,7 @@ async function rows(page: Page) {
   await at(page, "components[0]").getByRole("button", { name: "Add to row" }).click()
   await page.getByRole("menuitem", { name: "Button" }).click()
   const p = "components[0].components[1]"
-  await at(page, p).locator("label", { hasText: "Premium" }).click()
+  await at(page, p).getByRole("radio", { name: "Premium" }).click()
   await input(page, `${p}.sku_id`).fill("")
   await at(page, `${p}.sku_id`).getByText("Premium button SKU ID is required").waitFor()
   check("premium button needs a SKU", true)
@@ -305,14 +319,14 @@ async function rows(page: Page) {
     select.type === 3 && select.options.length === 2 && select.options[1].default === true && select.max_values === 2,
     select,
   )
-  await at(page, s).getByLabel("Select kind").selectOption("8")
+  await choose(page, at(page, s).getByLabel("Select kind"), "Channel select")
   await at(page, s).getByRole("button", { name: "Text", exact: true }).click()
   await at(page, s).getByRole("button", { name: "Forum" }).click()
   await save(page)
   const channel = readDoc("hello").message.components[1].components[0]
   check("channel select with channel types", channel.type === 8 && channel.channel_types.join() === "0,15" && !channel.options, channel)
-  for (const kind of ["5", "6", "7"]) {
-    await at(page, s).getByLabel("Select kind").selectOption(kind)
+  for (const kind of ["User select", "Role select", "Mentionable select"]) {
+    await choose(page, at(page, s).getByLabel("Select kind"), kind)
     await pause(100)
   }
   await save(page)
@@ -367,7 +381,7 @@ async function variables(page: Page) {
 
 async function v2(page: Page) {
   console.log("Components V2")
-  await page.locator("label", { hasText: "Components V2" }).click()
+  await page.getByRole("radio", { name: "Components V2" }).click()
   await at(page, "components[0]").waitFor()
   const doc = async () => {
     await save(page)
@@ -382,8 +396,8 @@ async function v2(page: Page) {
   await addMenu(page, sec, "Add", "Container")
   const n = m.components.length
   const c = `components[${n}]`
-  await input(page, `${c}.accent_color`).fill("#00ff00")
-  await at(page, c).locator("label", { hasText: "Spoiler" }).first().click()
+  await color(page, `${c}.accent_color`, "#00ff00")
+  await at(page, c).getByRole("switch", { name: "Spoiler" }).first().click()
   for (const t of ["Section", "Media gallery", "File", "Separator", "Action row"])
     await addMenu(page, at(page, c), "Add to container", t)
   await input(page, `${c}.components[0].content`).fill("Container **text**")
@@ -391,7 +405,7 @@ async function v2(page: Page) {
   await at(page, sx).getByRole("button", { name: "Add text" }).click()
   await at(page, sx).getByRole("button", { name: "Add text" }).click()
   check("section allows 3 texts", await at(page, sx).getByRole("button", { name: "Add text" }).isDisabled())
-  await at(page, sx).locator("label", { hasText: "Button" }).click()
+  await at(page, sx).getByRole("radio", { name: "Button" }).click()
   await input(page, `${sx}.accessory.label`).fill("Accessory")
   await at(page, `${c}.components[2]`).getByRole("button", { name: "Add item" }).click()
   await input(page, `${c}.components[2].items[1].description`).fill("Second image")
@@ -399,7 +413,7 @@ async function v2(page: Page) {
   await at(page, `${c}.components[3].file.url`).getByText("A file component needs an attachment:// URL").waitFor()
   check("file needs attachment://", true)
   await input(page, `${c}.components[3].file.url`).fill("attachment://report.pdf")
-  await at(page, `${c}.components[4]`).locator("label", { hasText: "Large" }).click()
+  await at(page, `${c}.components[4]`).getByRole("radio", { name: "Large" }).click()
   await at(page, `${c}.components[4]`).getByText("Divider line").click()
   m = await doc()
   const box = m.components[n]
@@ -417,7 +431,7 @@ async function v2(page: Page) {
   const r = await compiles(page)
   check("V2 message compiles", r.ok, r)
   await shot(page, "v2")
-  await page.locator("label", { hasText: "Classic" }).click()
+  await page.getByRole("radio", { name: "Classic" }).click()
   m = await doc()
   check("back to classic clears the V2 flag", ((m.flags ?? 0) & 32768) === 0, m.flags)
   check("containers become embeds", Array.isArray(m.embeds) && m.embeds.length >= 1, m.embeds)
@@ -437,7 +451,7 @@ async function modal(page: Page) {
   check("modal preview shows the title", true)
   await input(page, "custom_id").fill("apply")
   const sec = section(page, "Components")
-  await at(page, "components[0]").locator("label", { hasText: "Paragraph" }).click()
+  await at(page, "components[0]").getByRole("radio", { name: "Paragraph" }).click()
   await input(page, "components[0].label").fill("Why?")
   await input(page, "components[0].description").fill("Tell us")
   await input(page, "components[0].component.placeholder").fill("Because")
@@ -455,9 +469,19 @@ async function modal(page: Page) {
   await input(page, "components[4].content").fill("Thanks for applying")
   await at(page, "components[1].component").getByRole("button", { name: "Add option" }).click()
   await at(page, "components[3].component").getByText("Checked by default").click()
-  await at(page, "components[0]").getByLabel("Input kind").selectOption("6")
-  await at(page, "components[0]").getByLabel("Input kind").selectOption("4")
-  await at(page, "components[0]").locator("label", { hasText: "Paragraph" }).click()
+  await at(page, "components[0]").getByLabel("Input kind").focus()
+  await page.keyboard.press("ArrowDown")
+  await page.getByRole("listbox").waitFor()
+  await shot(page, "select")
+  await page.keyboard.press("r")
+  await page.keyboard.press("Enter")
+  check(
+    "select works with the keyboard",
+    (await at(page, "components[0]").getByLabel("Input kind").textContent()) === "Role select" &&
+      (await page.getByRole("listbox").count()) === 0,
+  )
+  await choose(page, at(page, "components[0]").getByLabel("Input kind"), "Text input")
+  await at(page, "components[0]").getByRole("radio", { name: "Paragraph" }).click()
   await save(page)
   const m = readDoc("form").modal
   check("modal title and custom id", m.title === "Apply now" && m.custom_id === "apply", m)
@@ -528,7 +552,9 @@ async function disk(page: Page) {
   const gone = page.locator("nav[aria-label=Messages] li", { hasText: "outside" }).first()
   await gone.hover()
   await gone.getByRole("button", { name: "Delete outside" }).click()
-  await page.getByRole("button", { name: "Delete", exact: true }).click()
+  await page.getByRole("dialog", { name: "Delete outside?" }).waitFor()
+  await shot(page, "confirm")
+  await page.getByRole("dialog", { name: "Delete outside?" }).getByRole("button", { name: "Delete", exact: true }).click()
   check("delete removes the file", await until(() => !existsSync(file("outside"))))
   writeFileSync(file("broken"), "{ nope")
   await page.goto(`http://127.0.0.1:${PORT}/#/designer/messages/broken.message.json`)
@@ -559,6 +585,74 @@ async function looks(page: Page) {
   await page.getByRole("button", { name: "Copy code" }).click()
   const code = await page.evaluate(() => navigator.clipboard.readText())
   check("Copy code", code.includes("$title[Welcome to $guildName!]"), code)
+}
+
+async function kit(page: Page) {
+  console.log("Components")
+  await page.goto(`http://127.0.0.1:${PORT}/#/designer/messages/welcome.message.json`)
+  await preview(page).getByText("Welcome to Defeat Lounge!").first().waitFor()
+  const native = await page
+    .locator(
+      'select, option, datalist, dialog, input[type="color"], input[type="date"], input[type="datetime-local"], input[type="time"], input[type="number"], input[type="range"], input[type="file"], input[type="checkbox"], input[type="radio"]',
+    )
+    .count()
+  check("no native form controls", native === 0, native)
+  const titles = await page.evaluate(() =>
+    [...document.querySelectorAll("[title]")]
+      .filter((e) => !e.closest('aside[aria-label="Preview and output"]'))
+      .map((e) => e.outerHTML.slice(0, 80)),
+  )
+  check("no native tooltips", titles.length === 0, titles)
+  const blocked = await page.evaluate(() => {
+    const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
+    document.getElementById("root")?.dispatchEvent(ev)
+    return ev.defaultPrevented
+  })
+  check("browser context menu is blocked", blocked)
+  await preview(page).getByRole("button", { name: "Mobile width" }).hover()
+  check("tooltip on hover", await until(async () => (await page.getByRole("tooltip").textContent()) === "Mobile width"))
+  await shot(page, "tooltip")
+  await page.mouse.move(1, 1)
+  await head(page, "embeds[0]").click({ button: "right" })
+  check("right click opens the block menu", await page.getByRole("menu").getByRole("menuitem", { name: "Duplicate" }).isVisible())
+  await shot(page, "context-menu")
+  await page.keyboard.press("Escape")
+  check("Escape closes the menu", await until(async () => (await page.getByRole("menu").count()) === 0))
+  await head(page, "embeds[0]").click({ button: "right" })
+  await page.getByRole("menu").waitFor()
+  await page.keyboard.press("d")
+  await page.keyboard.press("Enter")
+  check("menu typeahead and Enter duplicate the embed", await until(async () => (await at(page, "embeds[1]").count()) === 1))
+  await page.keyboard.press("ControlOrMeta+z")
+  check("undo after a menu action", await until(async () => (await at(page, "embeds[1]").count()) === 0))
+  await input(page, "embeds[0].title").click({ button: "right" })
+  check("text fields get an edit menu", await page.getByRole("menuitem", { name: "Paste" }).isVisible())
+  await page.getByRole("menuitem", { name: "Insert variable…" }).click()
+  await page.getByLabel("Search functions").waitFor()
+  check("edit menu opens the variable picker", true)
+  await page.keyboard.press("Escape")
+  const entry = page.locator("nav[aria-label=Messages] li", { has: page.getByText("welcome", { exact: true }) })
+  await entry.click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Rename" }).click()
+  await page.getByRole("textbox", { name: "Rename welcome", exact: true }).waitFor()
+  check("sidebar menu renames", true)
+  await page.keyboard.press("Escape")
+  await at(page, "embeds[0].color").getByRole("button").first().click()
+  await page.getByRole("button", { name: "#57F287" }).click()
+  check("color preset applies", (await at(page, "embeds[0].color").getByRole("button").first().textContent())?.includes("#57F287"))
+  await shot(page, "color-picker")
+  await page.keyboard.press("Escape")
+  await at(page, "embeds[0].timestamp").getByRole("button").first().click()
+  await page.getByRole("dialog", { name: "Pick a date" }).getByRole("button", { name: "Now" }).click()
+  await shot(page, "date-picker")
+  await page.keyboard.press("Escape")
+  check("date picker sets a timestamp", !(await at(page, "embeds[0].timestamp").getByRole("button").first().textContent())?.includes("No date"))
+  await preview(page).getByText("Welcome to Defeat Lounge!").first().click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Copy JSON" }).click()
+  await page.getByText("JSON copied").waitFor()
+  await shot(page, "toast")
+  check("preview menu copies with a toast", JSON.parse(await page.evaluate(() => navigator.clipboard.readText())).embeds?.length === 1)
+  await page.keyboard.press("ControlOrMeta+z")
 }
 
 type Win = Window & { __long: number[]; __lat: number[]; __events: number[] }
@@ -675,14 +769,14 @@ const main = async () => {
   const { child, url } = await startServer()
   const browser = await chromium.launch()
   try {
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: THEME })
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: `http://127.0.0.1:${PORT}` })
     const page = await context.newPage()
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     await page.goto(url)
     const only = process.env.E2E_ONLY?.split(",")
-    for (const step of [create, embeds, rows, variables, v2, modal, templates, disk, looks, speed]) {
+    for (const step of [create, embeds, rows, variables, v2, modal, templates, disk, looks, kit, speed]) {
       if (only && !only.includes(step.name)) continue
       try {
         await step(page)

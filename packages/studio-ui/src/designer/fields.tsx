@@ -1,5 +1,5 @@
 import { type CatalogFunction, catalog, findFunction, type Issue } from "@bydefeat/defeat.studio/core"
-import { Braces, Search, X } from "lucide-react"
+import { Braces, Search } from "lucide-react"
 import {
   createContext,
   type KeyboardEvent,
@@ -11,8 +11,20 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
-import { cx, Field, Input, Popover, Switch, Textarea } from "../components/ui"
-import { hexColor, num, parseColor } from "./model"
+import {
+  ColorPicker,
+  cx,
+  DateTimePicker,
+  editMenu,
+  Field,
+  Input,
+  NumberInput,
+  openContextMenu,
+  Popover,
+  Switch,
+  Textarea,
+} from "../components/ui"
+import { hexColor, parseColor } from "./model"
 
 export class IssueStore {
   issues: Issue[] = []
@@ -220,8 +232,30 @@ export function TextField({
         setOpen(true)
       }
     },
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      e.preventDefault()
+      const items = editMenu(e.currentTarget)
+      openContextMenu(
+        vars
+          ? [
+              ...items,
+              { type: "separator" },
+              {
+                key: "var",
+                label: "Insert variable…",
+                icon: Braces,
+                hint: "Ctrl+Space",
+                onSelect: () => setOpen(true),
+              },
+            ]
+          : items,
+        { x: e.clientX, y: e.clientY },
+        "Edit",
+      )
+    },
     className: vars ? "pr-8" : undefined,
   }
+  const box = useRef<HTMLDivElement>(null)
   return (
     <Field
       label={label}
@@ -232,14 +266,15 @@ export function TextField({
       className={className}
       count={limit ? [[...value].length, limit] : undefined}
     >
-      <div className="group/text relative">
+      <div ref={box} className="group/text relative">
         {multiline ? <Textarea rows={2} {...props} /> : <Input {...props} />}
         {vars && (
           <button
             type="button"
             tabIndex={-1}
             aria-label={`Insert variable into ${label}`}
-            title="Insert variable (Ctrl+Space)"
+            data-tip="Insert variable"
+            data-tip-kbd="Ctrl+Space"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setOpen(!open)}
             className={cx(
@@ -252,7 +287,7 @@ export function TextField({
             <Braces className="size-3.5" />
           </button>
         )}
-        <Popover open={open} onClose={() => setOpen(false)} className="top-full right-0 mt-1">
+        <Popover open={open} onClose={() => setOpen(false)} anchor={box} align="end" label="Insert variable">
           <VariablePicker
             onPick={insert}
             onClose={() => {
@@ -289,23 +324,18 @@ export function NumberField({
   const errors = useErrors(path)
   return (
     <Field label={label} id={id} path={path} errors={errors} className={className}>
-      <Input
+      <NumberInput
         id={id}
-        type="number"
-        inputMode="numeric"
         min={min}
         max={max}
-        value={value ?? ""}
+        value={value}
         placeholder={placeholder}
         aria-invalid={errors.length > 0 || undefined}
-        onChange={(e) => onChange(num(e.target.value))}
-        className="tabular-nums"
+        onChange={onChange}
       />
     </Field>
   )
 }
-
-const SWATCHES = [0x5865f2, 0x57f287, 0xfee75c, 0xeb459e, 0xed4245, 0x3ba55d, 0xf0b232, 0x23272a]
 
 export function ColorField({
   label,
@@ -322,74 +352,15 @@ export function ColorField({
 }) {
   const id = useId()
   const errors = useErrors(path)
-  const [draft, setDraft] = useState<string | null>(null)
-  const hex = hexColor(value)
   return (
     <Field label={label} id={id} path={path} errors={errors} className={className}>
-      <div className="flex items-center gap-1.5">
-        <label
-          className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-md border bg-[repeating-conic-gradient(var(--color-accent)_0_25%,transparent_0_50%)] bg-[length:8px_8px]"
-          style={hex ? { background: hex } : undefined}
-          title="Pick a color"
-        >
-          <input
-            type="color"
-            aria-label={`${label} picker`}
-            value={hex || "#5865f2"}
-            onChange={(e) => onChange(parseColor(e.target.value))}
-            className="absolute inset-0 cursor-pointer opacity-0"
-          />
-        </label>
-        <div className="relative min-w-0 flex-1">
-          <Input
-            id={id}
-            value={draft ?? hex}
-            placeholder="None"
-            aria-invalid={errors.length > 0 || undefined}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              const c = parseColor(e.target.value)
-              if (c !== undefined || !e.target.value.trim()) onChange(c)
-            }}
-            onBlur={() => setDraft(null)}
-            className="pr-7 tabular-nums"
-          />
-          {hex && (
-            <button
-              type="button"
-              aria-label={`Clear ${label}`}
-              onClick={() => onChange(undefined)}
-              className="absolute top-1 right-1 grid size-5 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-            >
-              <X className="size-3" />
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="flex gap-1 pt-0.5">
-        {SWATCHES.map((c) => (
-          <button
-            key={c}
-            type="button"
-            aria-label={`Use ${hexColor(c)}`}
-            onClick={() => onChange(c)}
-            className={cx(
-              "size-3.5 rounded-full ring-offset-1 ring-offset-panel transition-transform hover:scale-125",
-              value === c && "ring-2 ring-foreground/40",
-            )}
-            style={{ background: hexColor(c) }}
-          />
-        ))}
-      </div>
+      <ColorPicker
+        id={id}
+        value={hexColor(value) || undefined}
+        onChange={(hex) => onChange(hex ? parseColor(hex) : undefined)}
+      />
     </Field>
   )
-}
-
-const local = (iso?: string) => {
-  if (!iso) return ""
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
 export function DateField({
@@ -409,22 +380,7 @@ export function DateField({
   const errors = useErrors(path)
   return (
     <Field label={label} id={id} path={path} errors={errors} className={className}>
-      <div className="flex gap-1.5">
-        <Input
-          id={id}
-          type="datetime-local"
-          value={local(value)}
-          onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : undefined)}
-          className="tabular-nums"
-        />
-        <button
-          type="button"
-          onClick={() => onChange(new Date().toISOString())}
-          className="h-7 shrink-0 rounded-md border px-2 text-[12px] hover:bg-accent"
-        >
-          Now
-        </button>
-      </div>
+      <DateTimePicker id={id} value={value} onChange={onChange} />
     </Field>
   )
 }

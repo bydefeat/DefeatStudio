@@ -69,12 +69,19 @@ function Header() {
           type="button"
           onClick={() => go("bot")}
           className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs hover:bg-accent"
-          title={running ? "Bot running" : "Bot stopped"}
+          aria-label={running ? "Bot running" : "Bot stopped"}
+          data-tip={running ? "Bot running" : "Bot stopped"}
         >
           <BotIcon className="size-3.5" />
           <span className={`size-1.5 rounded-full ${running ? "bg-ok" : "bg-muted-foreground/40"}`} />
         </button>
-        <button type="button" onClick={toggle} className="rounded-md p-1.5 hover:bg-accent" title="Theme">
+        <button
+          type="button"
+          onClick={toggle}
+          className="rounded-md p-1.5 hover:bg-accent"
+          aria-label="Toggle theme"
+          data-tip={theme === "dark" ? "Light theme" : "Dark theme"}
+        >
           {theme === "dark" ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
         </button>
       </div>

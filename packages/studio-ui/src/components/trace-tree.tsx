@@ -1,6 +1,7 @@
 import type { TraceEvent } from "@bydefeat/defeatscript"
-import { ChevronRight, ListTree, Trash2 } from "lucide-react"
+import { ChevronRight, Copy, Crosshair, ListTree, Trash2 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { type MenuItem, Select, toast, useContextMenu } from "./ui"
 
 export interface TraceRun {
   key: string
@@ -96,13 +97,13 @@ const hasError = (n: Node): boolean => n.event.error !== undefined || n.children
 function Outcome({ event }: { event: TraceEvent }) {
   if (event.error !== undefined)
     return (
-      <span className="min-w-0 truncate text-danger" title={event.error}>
+      <span className="min-w-0 truncate text-danger" data-tip={event.error}>
         ✗ {event.error}
       </span>
     )
   if (event.signal) return <span className="shrink-0 text-amber-600 dark:text-amber-400">⇢ {event.signal}</span>
   return (
-    <span className="min-w-0 truncate text-muted-foreground" title={event.result}>
+    <span className="min-w-0 truncate text-muted-foreground" data-tip={event.result}>
       <span className="text-muted-foreground/60">→ </span>
       {event.result === undefined || event.result === "" ? (
         <span className="text-muted-foreground/60 italic">empty</span>
@@ -128,6 +129,35 @@ function Row({
 }) {
   const [open, setOpen] = useState(true)
   const { event, children } = node
+  const menu = useContextMenu((): MenuItem[] => {
+    const copy = (label: string, text: string) => () =>
+      navigator.clipboard
+        .writeText(text)
+        .then(() => toast.success(`${label} copied`))
+        .catch(() => {})
+    const call = event.args.length ? `${event.fn}[${event.args.join(";")}]` : event.fn
+    return [
+      ...(props.onSelect
+        ? [{ key: "show", label: "Show in code", icon: Crosshair, onSelect: () => props.onSelect?.(event, run) }]
+        : []),
+      { key: "call", label: "Copy call", icon: Copy, onSelect: copy("Call", call) },
+      event.error !== undefined
+        ? { key: "error", label: "Copy error", icon: Copy, onSelect: copy("Error", event.error) }
+        : {
+            key: "result",
+            label: "Copy result",
+            icon: Copy,
+            disabled: !event.result,
+            onSelect: copy("Result", event.result ?? ""),
+          },
+      ...(children.length
+        ? [
+            { type: "separator" as const },
+            { key: "toggle", label: open ? "Collapse" : "Expand", icon: ChevronRight, onSelect: () => setOpen(!open) },
+          ]
+        : []),
+    ]
+  })
   if (event.fn === "truncated")
     return (
       <div className="py-1 text-muted-foreground italic" style={{ paddingLeft: depth * 16 + 28 }}>
@@ -148,6 +178,7 @@ function Row({
         onKeyDown={(e) => {
           if (e.key === "Enter") props.onSelect?.(event, run)
         }}
+        onContextMenu={menu}
         data-fn={event.fn}
         className={`group relative flex h-6 cursor-default items-center gap-1.5 pr-3 outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-inset ${
           selected ? "bg-brand/12" : failed ? "bg-danger/6 hover:bg-danger/10" : "hover:bg-accent/70"
@@ -180,7 +211,7 @@ function Row({
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden whitespace-nowrap">
           <span className="shrink-0 font-medium text-brand">{event.fn}</span>
           {event.args.length > 0 && (
-            <span className="min-w-0 max-w-[45%] shrink truncate text-muted-foreground" title={event.args.join(";")}>
+            <span className="min-w-0 max-w-[45%] shrink truncate text-muted-foreground" data-tip={event.args.join(";")}>
               <span className="text-muted-foreground/50">[</span>
               {event.args.join(";")}
               <span className="text-muted-foreground/50">]</span>
@@ -254,19 +285,13 @@ export function TraceTree(props: TraceTreeProps) {
     <div className="flex h-full min-h-0 flex-col text-[12.5px]">
       <div className="flex h-9 shrink-0 items-center gap-2 border-b px-2">
         {title}
-        <select
+        <Select
           aria-label="Filter by command"
           value={command}
-          onChange={(e) => setCommand(e.target.value)}
-          className="h-6 max-w-48 rounded-md border bg-panel px-1.5 text-xs"
-        >
-          <option value="">All commands</option>
-          {commands.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
+          onChange={setCommand}
+          className="h-6 w-auto max-w-48 text-xs"
+          options={[{ value: "", label: "All commands" }, ...commands.map((c) => ({ value: c, label: c }))]}
+        />
         <span className="text-xs text-muted-foreground tabular-nums">
           {shown.length} {shown.length === 1 ? "run" : "runs"}
         </span>
