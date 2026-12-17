@@ -180,6 +180,7 @@ export class SimWorker {
 }
 
 const TRACE = ".defeat/trace.jsonl"
+const WATCHED = ["flows", "messages", "commands", "slash", ".defeat"]
 
 export function watchProject(root: string, push: Push): () => void {
   let offset = 0
@@ -251,21 +252,44 @@ export function watchProject(root: string, push: Push): () => void {
     )
   }
 
-  let watcher: FSWatcher | undefined
+  const onPath = (path: string) => {
+    const parts = path.split("/")
+    if (parts.includes("node_modules")) return
+    if (path === TRACE) return void readTrace()
+    if (parts[0] === ".defeat") return
+    changed(path)
+  }
+
+  const watchers = new Map<string, FSWatcher>()
+  const attach = (dir: string) => {
+    watchers.get(dir)?.close()
+    watchers.delete(dir)
+    try {
+      const w = watch(join(root, dir), { recursive: true }, (_event, filename) => {
+        if (filename) onPath(`${dir}/${filename.toString().split(sep).join("/")}`)
+      })
+      w.on("error", () => {
+        w.close()
+        if (watchers.get(dir) === w) watchers.delete(dir)
+      })
+      watchers.set(dir, w)
+    } catch {}
+  }
+  for (const dir of WATCHED) attach(dir)
+  let top: FSWatcher | undefined
   try {
-    watcher = watch(root, { recursive: true }, (_event, filename) => {
-      if (!filename) return
-      const path = filename.toString().split(sep).join("/")
-      const parts = path.split("/")
-      if (parts.includes("node_modules") || parts[0] === ".git") return
-      if (path === TRACE) return void readTrace()
-      if (parts[0] === ".defeat") return
-      changed(path)
+    top = watch(root, (event, filename) => {
+      const name = filename?.toString()
+      if (name && WATCHED.includes(name) && (event === "rename" || !watchers.has(name))) {
+        attach(name)
+        if (name === ".defeat") void readTrace()
+      }
     })
-    watcher.on("error", () => {})
+    top.on("error", () => {})
   } catch {}
   return () => {
-    watcher?.close()
+    top?.close()
+    for (const w of watchers.values()) w.close()
     for (const t of timers.values()) clearTimeout(t)
   }
 }
