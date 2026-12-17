@@ -22,7 +22,7 @@ export const defaultLabels = {
   selectMany: "Select one or more answers",
   showResults: "Show results",
   vote: "Vote",
-  today: "Today at 2:15 PM",
+  today: "2:15 PM",
 }
 
 export type Labels = typeof defaultLabels

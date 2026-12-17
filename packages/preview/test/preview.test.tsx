@@ -56,7 +56,7 @@ test("components v2 container", () => {
     />,
   )
   expect(html).toContain("Shop")
-  expect(html).toContain("border-left-color:#ff0000")
+  expect(html).toContain("box-shadow:inset 4px 0 0 #ff0000")
   expect(html).toMatch(/<button[^>]*>Buy<\/button>/)
 })
 
@@ -79,4 +79,38 @@ test("modal", () => {
   const live = render(<ModalPreview modal={modal} onSubmitModal={() => {}} />)
   expect(live).toContain("<textarea")
   expect(live).toContain("Good")
+})
+
+test("media gallery layouts", () => {
+  const gallery = (n: number) =>
+    render(
+      <MessagePreview
+        message={{
+          components: [{ type: 12, items: Array.from({ length: n }, (_, i) => ({ media: { url: `${i}.png` } })) }],
+        }}
+      />,
+    )
+  expect(gallery(3)).toContain("grid-cols-[2fr_1fr]")
+  expect(gallery(4).match(/aspect-\[298\/173\]/g)).toHaveLength(4)
+  const five = gallery(5)
+  expect(five.match(/col-span-3 aspect-square/g)).toHaveLength(2)
+  expect(five.match(/col-span-2 aspect-square/g)).toHaveLength(3)
+  const ten = gallery(10)
+  expect(ten.match(/col-span-6 aspect-\[12\/5\]/g)).toHaveLength(1)
+  expect(ten.match(/col-span-2 aspect-square/g)).toHaveLength(9)
+})
+
+test("separators", () => {
+  const html = render(
+    <MessagePreview
+      message={{
+        components: [
+          { type: 14, divider: true, spacing: 2 },
+          { type: 14, divider: false, spacing: 1 },
+        ],
+      }}
+    />,
+  )
+  expect(html).toMatch(/<hr class="[^"]*border-\(--dc-divider\)[^"]*my-2/)
+  expect(html).toMatch(/<hr class="[^"]*border-transparent/)
 })

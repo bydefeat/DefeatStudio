@@ -43,31 +43,49 @@ import type {
 } from "./types"
 
 export const PALETTE = [
-  "[--dc-bg:#ffffff] dark:[--dc-bg:#313338]",
-  "[--dc-embed:#f2f3f5] dark:[--dc-embed:#2b2d31]",
-  "[--dc-border:#e1e2e4] dark:[--dc-border:#3f4147]",
-  "[--dc-text:#313338] dark:[--dc-text:#dbdee1]",
+  "[--dc-bg:#ffffff] dark:[--dc-bg:#2e2e33]",
+  "[--dc-embed:#ffffff] dark:[--dc-embed:#37373d]",
+  "[--dc-border:#e2e2e4] dark:[--dc-border:#434349]",
+  "[--dc-bar:#d9d9dc] dark:[--dc-bar:#4a4a50]",
+  "[--dc-text:#2e2e33] dark:[--dc-text:#dbdee1]",
   "[--dc-header:#060607] dark:[--dc-header:#f2f3f5]",
   "[--dc-muted:#5c5e66] dark:[--dc-muted:#949ba4]",
-  "[--dc-link:#006ce7] dark:[--dc-link:#00a8fc]",
-  "[--dc-code:#f2f3f5] dark:[--dc-code:#2b2d31]",
-  "[--dc-code-border:#e3e5e8] dark:[--dc-code-border:#1e1f22]",
+  "[--dc-link:#3172db] dark:[--dc-link:#86afef]",
+  "[--dc-code:#eff0f3] dark:[--dc-code:#202225]",
+  "[--dc-code-border:#e3e5e8] dark:[--dc-code-border:#17181a]",
   "[--dc-mention-bg:rgba(88,101,242,.15)] dark:[--dc-mention-bg:rgba(88,101,242,.3)]",
-  "[--dc-mention:#505cdc] dark:[--dc-mention:#c9cdfb]",
-  "[--dc-secondary:#6d6f78] dark:[--dc-secondary:#4e5058]",
-  "[--dc-select:#ebebed] dark:[--dc-select:#1e1f22]",
-  "[--dc-tertiary:#e3e5e8] dark:[--dc-tertiary:#1e1f22]",
+  "[--dc-mention:#5865f2] dark:[--dc-mention:#c9cdfb]",
+  "[--dc-secondary:rgba(151,151,159,.16)] dark:[--dc-secondary:rgba(151,151,159,.12)]",
+  "[--dc-secondary-border:rgba(151,151,159,.2)] dark:[--dc-secondary-border:rgba(151,151,159,.04)]",
+  "[--dc-secondary-text:#0c0c0e] dark:[--dc-secondary-text:#ebebed]",
+  "[--dc-select:#ebebeb] dark:[--dc-select:#1e1f22]",
+  "[--dc-select-border:rgba(0,0,0,.08)] dark:[--dc-select-border:transparent]",
   "[--dc-quote:#c4c9ce] dark:[--dc-quote:#4e5058]",
   "[--dc-spoiler:#c4c9ce] dark:[--dc-spoiler:#1e1f22]",
-  "[--dc-chip:rgba(6,6,7,.08)] dark:[--dc-chip:rgba(255,255,255,.06)]",
-  "[--dc-input:#ebebed] dark:[--dc-input:#383a40]",
+  "[--dc-spoiler-open:rgba(0,0,0,.1)] dark:[--dc-spoiler-open:rgba(255,255,255,.1)]",
+  "[--dc-chip:rgba(128,132,142,.24)] dark:[--dc-chip:rgba(78,80,88,.48)]",
+  "[--dc-divider:rgba(96,96,105,.2)] dark:[--dc-divider:rgba(96,96,105,.5)]",
+  "[--dc-file:#f2f3f5] dark:[--dc-file:#232428]",
+  "[--dc-file-border:#ebedef] dark:[--dc-file-border:#232428]",
+  "[--dc-input:#ebebeb] dark:[--dc-input:#383a40]",
 ].join(" ")
 const PANEL = "border border-(--dc-border) bg-(--dc-embed)"
-const MAX = "max-w-[min(100%,516px)]"
+const MAX = "max-w-[min(100%,520px)]"
+const WIDE = "max-w-[min(100%,600px)]"
 const Files = createContext<Attachment[]>([])
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$|^data:image\//i
 
-function Img({ media, spoiler, className = "" }: { media: Media; spoiler?: boolean; className?: string }) {
+function Img({
+  media,
+  spoiler,
+  fill,
+  className = "",
+}: {
+  media: Media
+  spoiler?: boolean
+  fill?: boolean
+  className?: string
+}) {
   const files = use(Files)
   const { asset } = usePreview()
   const name = media.url.startsWith("attachment://") ? media.url.slice(13) : undefined
@@ -84,7 +102,9 @@ function Img({ media, spoiler, className = "" }: { media: Media; spoiler?: boole
   )
   if (!spoiler) return img
   return (
-    <span className="group/media relative block overflow-hidden rounded-lg">
+    <span
+      className={`group/media relative block overflow-hidden rounded-lg ${fill ? "size-full" : "w-fit max-w-full"}`}
+    >
       {img}
       <span className="absolute inset-0 m-auto h-fit w-fit rounded-full bg-black/60 px-3 py-1 text-[0.9375rem] font-semibold tracking-wide text-white group-hover/media:hidden">
         SPOILER
@@ -93,30 +113,36 @@ function Img({ media, spoiler, className = "" }: { media: Media; spoiler?: boole
   )
 }
 
+const tile = (n: number, i: number) =>
+  n === 4
+    ? "col-span-3 aspect-[298/173]"
+    : i >= n % 3
+      ? "col-span-2 aspect-square"
+      : n % 3 === 1
+        ? "col-span-6 aspect-[12/5]"
+        : "col-span-3 aspect-square"
+
 function Gallery({ items }: { items: { media: Media; spoiler?: boolean }[] }) {
-  if (items.length === 1 && items[0])
+  const n = items.length
+  if (n === 1 && items[0])
     return (
       <Img
         media={items[0].media}
         spoiler={items[0].spoiler}
-        className="h-auto max-h-[350px] w-auto max-w-[min(100%,550px)] rounded-lg object-contain"
+        className={`h-auto max-h-[350px] w-auto rounded-lg object-contain ${WIDE}`}
       />
     )
-  const cols =
-    items.length === 2 || items.length === 4
-      ? "grid-cols-2"
-      : items.length === 3
-        ? "grid-cols-[2fr_1fr] grid-rows-2"
-        : "grid-cols-3"
   return (
-    <div className={`grid w-full gap-1 overflow-hidden rounded-lg ${MAX} ${cols}`}>
+    <div
+      className={`grid w-full gap-1 overflow-hidden rounded-lg ${WIDE} ${n === 3 ? "h-[350px] grid-cols-[2fr_1fr] grid-rows-2" : "grid-cols-6"}`}
+    >
       {items.map((it, i) => (
-        <Img
+        <div
           key={i}
-          media={it.media}
-          spoiler={it.spoiler}
-          className={`size-full object-cover ${items.length === 3 && i === 0 ? "row-span-2" : "aspect-square"}`}
-        />
+          className={`min-h-0 overflow-hidden rounded-[4px] ${n === 3 ? (i ? "" : "row-span-2") : tile(n, i)}`}
+        >
+          <Img media={it.media} spoiler={it.spoiler} fill className="size-full object-cover" />
+        </div>
       ))}
     </div>
   )
@@ -125,8 +151,8 @@ function Gallery({ items }: { items: { media: Media; spoiler?: boolean }[] }) {
 function FileCard({ name, url }: { name: string; url: string }) {
   const { asset } = usePreview()
   return (
-    <div className={`flex w-full max-w-[min(100%,432px)] items-center gap-2 rounded-lg p-2.5 ${PANEL}`}>
-      <FileText strokeWidth={1.5} className="size-10 shrink-0 text-(--dc-link)" />
+    <div className="flex w-full max-w-[min(100%,432px)] items-center gap-2 rounded-lg border border-(--dc-file-border) bg-(--dc-file) p-2.5">
+      <FileText strokeWidth={1.5} className="h-10 w-9 shrink-0 text-[#a4b9fd]" />
       <a href={asset(url)} className={`${LINK} min-w-0 flex-1 truncate`}>
         {name}
       </a>
@@ -145,88 +171,98 @@ function rows(fields: NonNullable<DiscordEmbed["fields"]>, max: number) {
   return out
 }
 
+const stamp = (d: Date) => `${d.toLocaleDateString("en-US", { timeZone: "UTC" })} ${formatTime(d, "t")}`
+
 function Embed({ embed: e }: { embed: DiscordEmbed }) {
-  const footer = [e.footer?.text, e.timestamp && formatTime(new Date(e.timestamp), "s")].filter(Boolean).join(" • ")
+  const footer = [e.footer?.text, e.timestamp && stamp(new Date(e.timestamp))].filter(Boolean).join(" • ")
   return (
     <div
-      className={`grid w-fit gap-2 rounded-[4px] border-l-4 border-(--dc-tertiary) bg-(--dc-embed) pt-2 pr-4 pb-4 pl-3 text-sm leading-[1.125rem] ${MAX}`}
+      className={`flex gap-4 rounded-[4px] border border-l-4 border-(--dc-border) border-l-(--dc-bar) bg-(--dc-embed) pt-0.5 pr-4 pb-4 pl-3 text-sm leading-[1.125rem] text-(--dc-header) ${MAX} ${e.image ? "w-full" : "w-fit"}`}
       style={{ borderLeftColor: hex(e.color) }}
     >
-      <div className="flex gap-4">
-        <div className="grid min-w-0 flex-1 content-start gap-2">
-          {e.author && (
-            <div className="flex items-center gap-2 font-semibold text-(--dc-header)">
-              {e.author.icon_url && <Img media={{ url: e.author.icon_url }} className="size-6 rounded-full" />}
-              {e.author.url ? (
-                <a href={e.author.url} className="hover:underline">
-                  {e.author.name}
-                </a>
-              ) : (
-                e.author.name
-              )}
-            </div>
-          )}
-          {e.title && (
-            <div className="text-base leading-[1.375rem] font-semibold text-(--dc-header)">
-              {e.url ? (
-                <a href={e.url} target="_blank" rel="noreferrer" className={LINK}>
-                  {inline(e.title)}
-                </a>
-              ) : (
-                inline(e.title)
-              )}
-            </div>
-          )}
-          {e.description && <Markdown text={e.description} />}
-          {rows(e.fields ?? [], e.thumbnail ? 2 : 3).map((row, i) => (
-            <div
-              key={i}
-              className="grid gap-x-2"
-              style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}
-            >
-              {row.map((f, j) => (
-                <div key={j} className="min-w-0">
-                  <div className="mb-0.5 font-semibold text-(--dc-header)">{inline(f.name)}</div>
-                  <Markdown text={f.value} />
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-        {e.thumbnail && (
-          <Img media={e.thumbnail} className="h-auto max-h-20 w-20 shrink-0 self-start rounded-[4px] object-contain" />
+      <div className="grid min-w-0 flex-1 content-start gap-2 pt-2">
+        {e.author && (
+          <div className="flex items-center gap-2 py-0.5 leading-5 font-medium">
+            {e.author.icon_url && <Img media={{ url: e.author.icon_url }} className="size-6 rounded-full" />}
+            {e.author.url ? (
+              <a href={e.author.url} target="_blank" rel="noreferrer" className="hover:underline">
+                {e.author.name}
+              </a>
+            ) : (
+              e.author.name
+            )}
+          </div>
+        )}
+        {e.title && (
+          <div className="text-base leading-[1.375rem] font-semibold">
+            {e.url ? (
+              <a href={e.url} target="_blank" rel="noreferrer" className={LINK}>
+                {inline(e.title)}
+              </a>
+            ) : (
+              inline(e.title)
+            )}
+          </div>
+        )}
+        {e.description && <Markdown text={e.description} className="leading-5" />}
+        {rows(e.fields ?? [], 3).map((row, i) => (
+          <div
+            key={i}
+            className="grid gap-x-2"
+            style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))` }}
+          >
+            {row.map((f, j) => (
+              <div key={j} className="min-w-0">
+                <div className="mb-px font-semibold">{inline(f.name)}</div>
+                <Markdown text={f.value} />
+              </div>
+            ))}
+          </div>
+        ))}
+        {e.image && (
+          <Img media={e.image} className="h-auto max-h-[400px] w-auto max-w-full rounded-lg object-contain" />
+        )}
+        {footer && (
+          <div className="flex items-center gap-2 text-xs leading-4 font-medium text-(--dc-text)">
+            {e.footer?.icon_url && <Img media={{ url: e.footer.icon_url }} className="size-5 rounded-full" />}
+            {footer}
+          </div>
         )}
       </div>
-      {e.image && <Img media={e.image} className="mt-2 h-auto max-h-[300px] w-auto max-w-full rounded-[4px]" />}
-      {footer && (
-        <div className="flex items-center gap-2 text-xs font-medium">
-          {e.footer?.icon_url && <Img media={{ url: e.footer.icon_url }} className="size-5 rounded-full" />}
-          {footer}
-        </div>
+      {e.thumbnail && (
+        <Img
+          media={e.thumbnail}
+          className="mt-2 h-auto max-h-20 w-20 shrink-0 self-start rounded-[4px] object-contain"
+        />
       )}
     </div>
   )
 }
 
+const SOLID = "border-white/8 text-white"
 const BUTTON: Record<number, string> = {
-  1: "bg-[#5865f2]",
-  2: "bg-(--dc-secondary)",
-  3: "bg-[#248046]",
-  4: "bg-[#da373c]",
-  5: "bg-(--dc-secondary)",
-  6: "bg-[#5865f2]",
+  1: `bg-[#5865f2] ${SOLID}`,
+  2: "border-(--dc-secondary-border) bg-(--dc-secondary) text-(--dc-secondary-text)",
+  3: `bg-[#00863a] ${SOLID}`,
+  4: `bg-[#d22d39] ${SOLID}`,
+  5: "border-(--dc-secondary-border) bg-(--dc-secondary) text-(--dc-secondary-text)",
+  6: `bg-[#5865f2] ${SOLID}`,
 }
 
 function Button({ c }: { c: DiscordComponent }) {
   const { onClick, reply } = use(Act)
   const link = c.style === 5 && c.url
-  const className = `inline-flex h-8 min-w-[60px] items-center justify-center gap-1 rounded-lg px-4 py-0.5 text-sm leading-4 font-medium whitespace-nowrap text-white ${BUTTON[c.style ?? 2]} ${c.disabled ? "cursor-not-allowed opacity-50" : ""}`
+  const className = `inline-flex h-8 max-w-full min-w-[60px] shrink-0 items-center justify-center gap-1.5 rounded-lg border px-4 text-sm leading-5 font-medium whitespace-nowrap ${BUTTON[c.style ?? 2]} ${c.disabled ? "cursor-not-allowed opacity-50" : ""}`
   const body = (
     <>
       {c.style === 6 && <ShoppingBag className="size-4" />}
-      {c.emoji && <Emoji emoji={c.emoji} />}
+      {c.emoji && (
+        <span className="grid size-[22px] shrink-0 place-items-center text-xl leading-none [&_img]:size-full">
+          <Emoji emoji={c.emoji} />
+        </span>
+      )}
       {c.label ?? (c.style === 6 ? "Premium" : "")}
-      {c.style === 5 && <ExternalLink className="ml-1 size-4" />}
+      {c.style === 5 && <ExternalLink strokeWidth={2.5} className="size-3.5 shrink-0" />}
     </>
   )
   if (!c.disabled && onClick && reply && c.style !== 5 && c.style !== 6)
@@ -259,7 +295,7 @@ function Box({
   tall?: boolean
   onClick?: () => void
 }) {
-  const className = `dc-box flex w-full max-w-[min(100%,400px)] justify-between gap-2 rounded-[4px] border border-(--dc-select) bg-(--dc-select) pr-2 pl-3 ${tall ? "min-h-20 py-2" : "h-10 items-center"} ${muted ? "text-(--dc-muted)" : ""}`
+  const className = `dc-box flex w-full max-w-[min(100%,400px)] justify-between gap-2 rounded-lg text-base border border-(--dc-select-border) bg-(--dc-select) pr-2 pl-3 font-medium ${tall ? "min-h-20 py-2" : "h-10 items-center"} ${muted ? "text-(--dc-muted)" : "text-(--dc-header)"}`
   if (onClick)
     return (
       <button type="button" onClick={onClick} className={`${className} cursor-pointer text-left`}>
@@ -335,7 +371,7 @@ function Select({ c }: { c: DiscordComponent }) {
           ? values.map((v, i) => <span key={i}>{names.get(v) ?? v}</span>)
           : (c.placeholder ?? "Make a selection")}
       </span>
-      <ChevronDown className="size-6 shrink-0 text-(--dc-text)" />
+      <ChevronDown className="size-5 shrink-0 text-(--dc-header)" />
     </Box>
   )
   if (!live) return box
@@ -432,10 +468,10 @@ function Component({ c }: { c: DiscordComponent }): ReactNode {
       return <TextInput c={c} />
     case 9:
       return (
-        <div className="flex gap-3">
-          <div className="grid min-w-0 flex-1 content-start gap-2">{kids}</div>
+        <div className={`flex gap-3 ${c.accessory?.type === 2 ? "items-center" : ""}`}>
+          <div className="grid min-w-0 flex-1 content-start gap-1">{kids}</div>
           {c.accessory && (
-            <div className="shrink-0">
+            <div className="flex max-w-[calc(50%-12px)] shrink-0">
               <Component c={c.accessory} />
             </div>
           )}
@@ -487,15 +523,15 @@ function Component({ c }: { c: DiscordComponent }): ReactNode {
       return <Tick on={id ? !!form.values[id] : !!c.default} />
     case 14:
       return (
-        <div className={c.spacing === 2 ? "py-1" : ""}>
-          {c.divider !== false && <hr className="border-(--dc-border)" />}
-        </div>
+        <hr
+          className={`rounded-[4px] ${c.divider === false ? "border-transparent" : "border-(--dc-divider)"} ${c.spacing === 2 ? "my-2" : ""}`}
+        />
       )
     case 17:
       return (
         <div
-          className={`grid w-full gap-2 rounded-lg p-4 ${PANEL} ${MAX} ${hex(c.accent_color) ? "border-l-4" : ""}`}
-          style={{ borderLeftColor: hex(c.accent_color) }}
+          className={`dc-flat w-full overflow-hidden rounded-lg p-4 text-sm leading-5 ${PANEL} ${MAX}`}
+          style={hex(c.accent_color) ? { boxShadow: `inset 4px 0 0 ${hex(c.accent_color)}` } : undefined}
         >
           <div className={`grid gap-2 ${c.spoiler ? "blur-md" : ""}`}>{kids}</div>
         </div>
@@ -578,7 +614,7 @@ function Poll({ poll, labels }: { poll: PollData; labels: Labels }) {
         {poll.answers.map((a, i) => (
           <div
             key={i}
-            className="flex min-h-12 items-center gap-2 rounded-lg border border-(--dc-border) bg-(--dc-bg) px-3 py-2"
+            className="flex min-h-12 items-center gap-2 rounded-lg border border-(--dc-secondary-border) bg-(--dc-secondary) px-3 py-2"
           >
             {a.poll_media.emoji && (
               <span className="text-xl leading-none [&_img]:size-6">
@@ -593,7 +629,7 @@ function Poll({ poll, labels }: { poll: PollData; labels: Labels }) {
       <div className="flex items-center gap-4 text-sm">
         <span className="flex-1 text-(--dc-muted)">{labels.pollFooter(poll.duration ?? 24)}</span>
         <span className="font-medium text-(--dc-header)">{labels.showResults}</span>
-        <span className="grid h-8 place-items-center rounded-lg bg-[#5865f2] px-4 font-medium text-white opacity-50">
+        <span className="grid h-8 place-items-center rounded-lg border border-white/8 bg-[#5865f2] px-4 font-medium text-white opacity-50">
           {labels.vote}
         </span>
       </div>
@@ -626,7 +662,7 @@ function Body({ reply: r }: { reply: Reply }) {
   return (
     <Act value={{ ...act, reply: r }}>
       <Files value={r.files ?? []}>
-        <div className="grid min-w-0 justify-items-start gap-1 py-0.5">
+        <div className="grid min-w-0 justify-items-start gap-1 pb-0.5">
           {r.channel && (
             <div className="text-xs text-(--dc-muted)">
               {/^dm$/i.test(r.channel) ? labels.inDm : `${labels.inChannel} #${channelName(world, r.channel)}`}
@@ -680,7 +716,7 @@ function Body({ reply: r }: { reply: Reply }) {
           ))}
           {r.poll && <Poll poll={r.poll} labels={labels} />}
           {r.components?.length ? (
-            <div className="grid w-full gap-2">
+            <div className={`grid w-full ${r.components.some((c) => c.type !== 1) ? "gap-2" : "gap-1.5 py-0.5"}`}>
               {r.components.map((c, i) => (
                 <Component key={i} c={c} />
               ))}
@@ -691,7 +727,7 @@ function Body({ reply: r }: { reply: Reply }) {
               {r.reactions.map((e, i) => (
                 <span
                   key={i}
-                  className="flex items-center gap-1.5 rounded-lg border border-transparent bg-(--dc-embed) px-1.5 py-0.5 [&_img]:size-4"
+                  className="flex items-center gap-1.5 rounded-lg border border-(--dc-secondary-border) bg-(--dc-secondary) px-1.5 py-0.5 [&_img]:size-4"
                 >
                   {inline(e)}
                   <span className="text-sm font-semibold text-(--dc-muted) tabular-nums">1</span>
@@ -718,7 +754,7 @@ function Header({ name, app, time }: { name: string; app?: string; time: string 
     <div className="flex h-[1.375rem] items-center">
       <span className="font-medium text-(--dc-header)">{name}</span>
       {app && (
-        <span className="ml-1 h-[0.9375rem] rounded-[3px] bg-[#5865f2] px-[0.275rem] text-[0.625rem] leading-[0.9375rem] font-semibold text-white">
+        <span className="ml-1 inline-flex h-[0.9375rem] items-center rounded-[4px] bg-[#5865f2] px-[0.275rem] text-xs leading-3 font-semibold text-white">
           {app}
         </span>
       )}
@@ -802,6 +838,10 @@ function initial(components: DiscordComponent[], out: ModalValues = {}) {
   return out
 }
 
+const CANCEL =
+  "grid h-10 min-w-24 place-items-center rounded-lg border border-(--dc-secondary-border) bg-(--dc-secondary) px-4 text-(--dc-secondary-text)"
+const SUBMIT = "grid h-10 min-w-24 place-items-center rounded-lg border border-white/8 bg-[#5865f2] px-4 text-white"
+
 function Modal({ modal }: { modal: ModalData }) {
   const { labels } = usePreview()
   const { onSubmitModal } = use(Act)
@@ -816,7 +856,7 @@ function Modal({ modal }: { modal: ModalData }) {
   const body = modal.components.map((c, i) => <Component key={i} c={c} />)
   return (
     <div className="flex justify-center bg-black/70 px-4 py-8 last:-mb-4">
-      <div className="w-full max-w-[440px] overflow-hidden rounded-lg bg-(--dc-bg) shadow-xl [&_.dc-box]:max-w-none [&_.dc-box]:rounded-lg">
+      <div className="w-full max-w-[440px] overflow-hidden rounded-xl border border-(--dc-border) bg-(--dc-bg) shadow-xl [&_.dc-box]:max-w-none">
         <div className="flex items-center gap-2 p-4">
           <BotAvatar className="size-6" />
           <span className="min-w-0 flex-1 truncate text-xl leading-6 font-semibold text-(--dc-header)">
@@ -837,30 +877,20 @@ function Modal({ modal }: { modal: ModalData }) {
             body
           )}
         </div>
-        <div className="flex justify-end gap-2 bg-(--dc-embed) p-4 text-sm font-medium">
+        <div className="flex justify-end gap-2 p-4 pt-0 text-sm font-medium">
           {onSubmitModal ? (
             <>
-              <button
-                type="button"
-                onClick={close}
-                className="grid h-[38px] cursor-pointer place-items-center px-4 text-(--dc-header) hover:underline"
-              >
+              <button type="button" onClick={close} className={`${CANCEL} cursor-pointer hover:brightness-110`}>
                 {labels.cancel}
               </button>
-              <button
-                type="button"
-                onClick={submit}
-                className="grid h-[38px] min-w-24 cursor-pointer place-items-center rounded-lg bg-[#5865f2] px-4 text-white hover:brightness-110"
-              >
+              <button type="button" onClick={submit} className={`${SUBMIT} cursor-pointer hover:brightness-110`}>
                 {labels.submit}
               </button>
             </>
           ) : (
             <>
-              <span className="grid h-[38px] place-items-center px-4 text-(--dc-header)">{labels.cancel}</span>
-              <span className="grid h-[38px] min-w-24 place-items-center rounded-lg bg-[#5865f2] px-4 text-white">
-                {labels.submit}
-              </span>
+              <span className={CANCEL}>{labels.cancel}</span>
+              <span className={SUBMIT}>{labels.submit}</span>
             </>
           )}
         </div>
@@ -913,7 +943,7 @@ export function Messages({ replies, input, className = "", ...handlers }: Messag
   return (
     <Act value={handlers}>
       <div
-        className={`${PALETTE} grid gap-[17px] bg-(--dc-bg) py-4 text-base leading-[1.375rem] text-(--dc-text) ${className}`}
+        className={`${PALETTE} grid gap-[17px] bg-(--dc-bg) py-4 [font-family:'gg_sans',var(--font-sans,ui-sans-serif,system-ui,sans-serif)] text-base leading-[1.375rem] text-(--dc-text) ${className}`}
       >
         {action ? (
           <Action author={author}>{action}</Action>

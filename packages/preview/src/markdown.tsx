@@ -4,8 +4,7 @@ import type { Emoji as EmojiData } from "./types"
 
 export const LINK = "text-(--dc-link) hover:underline"
 const PILL = "rounded-[3px] bg-(--dc-mention-bg) px-0.5 font-medium text-(--dc-mention)"
-const CODE =
-  "rounded-[4px] border border-(--dc-code-border) bg-(--dc-code) px-[0.2em] py-[0.1em] text-[0.85em] leading-[1.125rem]"
+const CODE = "rounded-[4px] bg-(--dc-code) p-[0.2em] text-[0.85em] leading-[1.125rem]"
 
 const FORMATS: Record<string, Intl.DateTimeFormatOptions> = {
   t: { timeStyle: "short" },
@@ -52,7 +51,7 @@ function Spoiler({ children }: { children: ReactNode }) {
   return (
     <span
       tabIndex={0}
-      className="group/spoiler rounded-[4px] bg-(--dc-spoiler) outline-none hover:bg-(--dc-chip) focus:bg-(--dc-chip)"
+      className="group/spoiler rounded-[4px] bg-(--dc-spoiler) outline-none hover:bg-(--dc-spoiler-open) focus:bg-(--dc-spoiler-open)"
     >
       <span className="opacity-0 group-hover/spoiler:opacity-100 group-focus/spoiler:opacity-100">{children}</span>
     </span>
@@ -87,7 +86,7 @@ const RULES: Rule[] = [
   [
     /^\*\*([\s\S]+?)\*\*(?!\*)/,
     (m, k) => (
-      <strong key={k} className="font-bold">
+      <strong key={k} className="font-semibold">
         {inline(m[1] ?? "")}
       </strong>
     ),
@@ -114,7 +113,7 @@ const RULES: Rule[] = [
   [
     /^<?(https?:\/\/[^\s<>]*[^\s<>.,:;"')\]])>?/,
     (m, k) => (
-      <a key={k} href={m[1]} target="_blank" rel="noreferrer" className={`${LINK} break-all`}>
+      <a key={k} href={m[1]} target="_blank" rel="noreferrer" className={LINK}>
         {m[1]}
       </a>
     ),
@@ -173,9 +172,9 @@ export function inline(s: string) {
 const line = (s: string) => s.replace(/\n$/, "")
 const SIZES = ["text-2xl", "text-xl", "text-base"]
 const quote = (m: RegExpExecArray, k: number) => (
-  <div key={k} className="flex gap-2">
+  <div key={k} className="flex">
     <div className="w-1 shrink-0 rounded-[4px] bg-(--dc-quote)" />
-    <div className="min-w-0">{blocks(m[1] ?? line(m[0]).replace(/^> ?/gm, ""))}</div>
+    <div className="max-w-[90%] min-w-0 pr-2 pl-3">{blocks(m[1] ?? line(m[0]).replace(/^> ?/gm, ""))}</div>
   </div>
 )
 
@@ -198,7 +197,7 @@ const BLOCKS: Rule[] = [
     (m, k) => (
       <div
         key={k}
-        className={`mt-4 mb-2 leading-[1.375em] font-bold text-(--dc-header) first:mt-2 ${SIZES[(m[1]?.length ?? 1) - 1]}`}
+        className={`mt-4 mb-2 leading-[1.375em] font-bold text-(--dc-header) first:mt-2 [.dc-flat_&]:first:mt-0 ${SIZES[(m[1]?.length ?? 1) - 1]}`}
       >
         {inline(m[2] ?? "")}
       </div>
@@ -207,7 +206,7 @@ const BLOCKS: Rule[] = [
   [
     /^-# +([^\n]+)(?:\n|$)/,
     (m, k) => (
-      <div key={k} className="text-[0.8125rem] leading-[1.11rem] text-(--dc-muted)">
+      <div key={k} className="text-[0.8125rem] leading-[1.375em] text-(--dc-muted)">
         {inline(m[1] ?? "")}
       </div>
     ),
@@ -222,16 +221,22 @@ const BLOCKS: Rule[] = [
         <List
           key={k}
           start={start ? Number(start) : undefined}
-          className={`my-0.5 ps-5 ${start ? "list-decimal" : "list-disc"}`}
+          className={`mt-1 ms-4 ${start ? "list-decimal" : "list-disc"}`}
         >
-          {items.map((item, i) => (
-            <li
-              key={i}
-              style={{ marginInlineStart: `${Math.floor((/^\s*/.exec(item)?.[0].length ?? 0) / 2) * 1.25}rem` }}
-            >
-              {inline(item.replace(/^\s*(?:[-*]|\d+\.) +/, ""))}
-            </li>
-          ))}
+          {items.map((item, i) => {
+            const depth = Math.floor((/^\s*/.exec(item)?.[0].length ?? 0) / 2)
+            return (
+              <li
+                key={i}
+                className="mb-1"
+                style={
+                  depth ? { marginInlineStart: `${depth}rem`, listStyleType: start ? undefined : "circle" } : undefined
+                }
+              >
+                {inline(item.replace(/^\s*(?:[-*]|\d+\.) +/, ""))}
+              </li>
+            )
+          })}
         </List>
       )
     },
