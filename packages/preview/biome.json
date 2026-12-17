@@ -1,0 +1,11 @@
+{
+  "root": false,
+  "extends": "//",
+  "files": { "includes": ["src/**", "test/**", "*.json"] },
+  "linter": {
+    "rules": {
+      "a11y": { "noNoninteractiveTabindex": "off" },
+      "suspicious": { "noArrayIndexKey": "off" }
+    }
+  }
+}

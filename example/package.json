@@ -1,0 +1,15 @@
+{
+  "name": "example-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env index.js",
+    "studio": "defeat studio"
+  },
+  "dependencies": {
+    "@bydefeat/defeatscript": "^1.5.0"
+  },
+  "devDependencies": {
+    "@bydefeat/defeat.studio": "^1.0.0"
+  }
+}

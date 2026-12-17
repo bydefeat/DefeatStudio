@@ -1,0 +1,17 @@
+{
+  "name": "defeat-studio",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "bun run --filter '@bydefeat/defeat.sim' build && bun run --filter '@bydefeat/defeat.preview' build && bun run --filter '@bydefeat/defeat.studio' build",
+    "test": "bun run --filter '*' test",
+    "typecheck": "bun run --filter '*' typecheck",
+    "lint": "biome check ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

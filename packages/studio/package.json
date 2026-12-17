@@ -1,0 +1,53 @@
+{
+  "name": "@bydefeat/defeat.studio",
+  "version": "1.0.0",
+  "description": "Visual studio for DefeatScript: message designer, flows and a Discord playground, served locally from your project.",
+  "type": "module",
+  "license": "LGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bydefeat/DefeatStudio.git",
+    "directory": "packages/studio"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "COPYING"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "default": "./dist/core/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc",
+    "lint": "biome check .",
+    "catalog": "bun scripts/catalog.ts",
+    "build": "rm -rf dist/core dist/server dist/index-*.js && bun build src/server/index.ts src/core/index.ts --root src --outdir dist --target node --format esm --splitting --external ws --external '@bydefeat/*' && tsc -p tsconfig.build.json",
+    "smoke": "node test/smoke.mjs",
+    "build:ui": "echo \"UI not built yet\""
+  },
+  "dependencies": {
+    "@bydefeat/defeat.sim": "*",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@bydefeat/defeatscript": "file:../../../DefeatScript",
+    "@types/bun": "^1.4.5",
+    "@types/ws": "^8.18.1",
+    "typescript": "^7.0.2"
+  },
+  "peerDependencies": {
+    "@bydefeat/defeatscript": "^1.5.0"
+  }
+}

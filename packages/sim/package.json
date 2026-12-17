@@ -1,0 +1,43 @@
+{
+  "name": "@bydefeat/defeat.sim",
+  "version": "1.0.0",
+  "description": "Simulated Discord for DefeatScript: fake gateway, REST, voice, Lavalink, Minecraft and OAuth with a fixed world.",
+  "type": "module",
+  "license": "LGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bydefeat/DefeatStudio.git",
+    "directory": "packages/sim"
+  },
+  "files": [
+    "dist",
+    "COPYING"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
+    }
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc",
+    "build": "rm -rf dist && bun build src/index.ts src/worker.ts --outdir dist --target node --format esm --splitting --external '@bydefeat/*' --external ws && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "ws": "^8.23.3"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  },
+  "peerDependencies": {
+    "@bydefeat/defeatscript": "^1.4.0"
+  }
+}

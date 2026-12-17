@@ -1,0 +1,63 @@
+import { afterAll, beforeAll, expect, test } from "bun:test"
+import { GlobalRegistrator } from "@happy-dom/global-registrator"
+
+beforeAll(() => GlobalRegistrator.register())
+afterAll(() => GlobalRegistrator.unregister())
+
+test("buttons, selects and modals call back", async () => {
+  const { act } = await import("react")
+  const { createRoot } = await import("react-dom/client")
+  const { Messages } = await import("../src")
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const calls: unknown[][] = []
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  const click = (el: Element | undefined | null) =>
+    act(() => {
+      el?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    })
+  const byText = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text))
+  await act(() =>
+    root.render(
+      <Messages
+        replies={[
+          {
+            components: [
+              { type: 1, components: [{ type: 2, style: 1, label: "Go", custom_id: "go" }] },
+              {
+                type: 1,
+                components: [{ type: 3, custom_id: "pick", options: [{ label: "Red", value: "r" }] }],
+              },
+            ],
+          },
+          {
+            modal: {
+              title: "Form",
+              custom_id: "f",
+              components: [
+                { type: 18, label: "Name", component: { type: 4, custom_id: "name", value: "Bo" } },
+                { type: 18, label: "Agree", component: { type: 23, custom_id: "ok" } },
+              ],
+            },
+          },
+        ]}
+        onClick={(c) => calls.push(["click", c.custom_id])}
+        onSelect={(c, values) => calls.push(["select", c.custom_id, values])}
+        onSubmitModal={(m, values) => calls.push(["submit", m.custom_id, values])}
+      />,
+    ),
+  )
+  await click(byText("Go"))
+  await click(byText("Make a selection"))
+  await click(byText("Red"))
+  await click(byText("Agree"))
+  await click(byText("Submit"))
+  expect(calls).toEqual([
+    ["click", "go"],
+    ["select", "pick", ["r"]],
+    ["submit", "f", { name: "Bo", ok: true }],
+  ])
+  expect(host.textContent).not.toContain("Form")
+  await act(() => root.unmount())
+})
