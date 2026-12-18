@@ -161,6 +161,7 @@ const theme = EditorView.theme({
   },
   ".cm-scroller": {
     fontFamily: '"Cascadia Code", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace',
+    fontVariantLigatures: "none",
     lineHeight: "1.65",
   },
   ".cm-content": { padding: "10px 0", caretColor: "var(--foreground)" },
