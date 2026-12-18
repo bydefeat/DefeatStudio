@@ -383,12 +383,10 @@ export function Designer({ file }: { file?: string }) {
   const refresh = useCallback(async () => {
     const id = ++listing.current
     const files = (await api.files("messages")).filter((f) => isDoc(f.path))
-    const list = await Promise.all(
-      files.map((f) => {
-        const known = draftsRef.current[f.path]
-        return known ? { path: f.path, kind: known.doc.kind } : readEntry(f)
-      }),
-    )
+    const list = files.map((f) => {
+      const known = draftsRef.current[f.path]
+      return known ? { path: f.path, kind: known.doc.kind } : readEntry(f)
+    })
     if (id !== listing.current) return
     setEntries(list.sort(byName))
     setLoading(false)

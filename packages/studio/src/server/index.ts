@@ -335,7 +335,10 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
   hosts = new Set([`defeat-studio.localhost:${actual}`, `127.0.0.1:${actual}`, `localhost:${actual}`])
   origins = new Set([...hosts].map((h) => `http://${h}`))
   cookie = `defeat_studio_${actual}`
-  const stopWatching = watchProject(project.root, push)
+  const stopWatching = watchProject(project.root, (m) => {
+    if (m.type === "file" && typeof m.path === "string") project.forget(m.path)
+    push(m)
+  })
 
   const url = `http://defeat-studio.localhost:${actual}/?t=${token}`
   console.log(`DefeatStudio: ${url}`)

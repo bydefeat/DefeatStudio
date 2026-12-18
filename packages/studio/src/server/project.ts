@@ -72,9 +72,25 @@ const real = (path: string) => {
   }
 }
 
+type DocKind = { kind: "message" | "modal" } | { broken: true }
+type FileInfo = { path: string; size: number; mtime: number } & Partial<{ kind: "message" | "modal"; broken: true }>
+
+const isMessageDoc = (path: string) => path.startsWith("messages/") && path.endsWith(".message.json")
+
+export const docKind = (content: string): DocKind => {
+  try {
+    const doc = JSON.parse(content)
+    if (doc?.version !== 1) return { broken: true }
+    if (doc.kind === "message" && doc.message && typeof doc.message === "object") return { kind: "message" }
+    if (doc.kind === "modal" && Array.isArray(doc.modal?.components)) return { kind: "modal" }
+  } catch {}
+  return { broken: true }
+}
+
 export class Project {
   readonly root: string
   private flows: Promise<unknown> = Promise.resolve()
+  private kinds = new Map<string, { mtime: number; size: number; kind: Promise<DocKind> }>()
 
   constructor(root: string) {
     this.root = realpathSync(root)
@@ -102,7 +118,7 @@ export class Project {
   }
 
   async list(dir?: string) {
-    const out: { path: string; size: number; mtime: number }[] = []
+    const out: FileInfo[] = []
     const seen = new Set<string>()
     const walk = async (full: string) => {
       const dir = await realpath(full).catch(() => undefined)
@@ -122,7 +138,20 @@ export class Project {
       }
     }
     for (const d of dir ? [dir] : DIRS) await walk(this.resolve(d))
+    await Promise.all(out.filter((f) => isMessageDoc(f.path)).map(async (f) => Object.assign(f, await this.kindOf(f))))
     return out.sort((a, b) => a.path.localeCompare(b.path))
+  }
+
+  private kindOf(f: FileInfo) {
+    const hit = this.kinds.get(f.path)
+    if (hit && hit.mtime === f.mtime && hit.size === f.size) return hit.kind
+    const kind = readFile(join(this.root, f.path), "utf8").then(docKind, (): DocKind => ({ broken: true }))
+    this.kinds.set(f.path, { mtime: f.mtime, size: f.size, kind })
+    return kind
+  }
+
+  forget(path: string) {
+    this.kinds.delete(path)
   }
 
   async read(rel: unknown) {

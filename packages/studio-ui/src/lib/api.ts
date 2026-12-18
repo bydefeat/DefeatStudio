@@ -32,6 +32,8 @@ export interface FileInfo {
   path: string
   size: number
   mtime: number
+  kind?: "message" | "modal"
+  broken?: true
 }
 
 export interface CheckError {

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### @bydefeat/defeat.studio
+
+- Faster Designer start: `GET /api/files` gives each message file's kind (`kind: "message" | "modal"`, or `broken: true`), worked out on the server and cached by path, size and modified time until the file watcher sees a change. The Designer and the command palette list messages from it, so opening the Designer makes no per-file requests (4 API requests instead of 304 in a project with 300 message files).
+- Function catalog updated for DefeatScript 1.7.0 (`$t`, `$setGuildLanguage`, `$guildLanguage`, `$languages`, `$bulkBan`, `$sendSoundboardSound`, guild onboarding and welcome screen, `$createTargetedInvite`, SKUs and test entitlements, `$searchMessages`, `$searchMessagesCount`), DefeatMusic 1.5.0 (lyrics, autoplay, 24/7 and idle timeout) and the new DefeatGiveaways and DefeatTopgg packages: 1,501 functions and 121 events.
+
 ## 1.2.1
 
 ### @bydefeat/defeat.studio

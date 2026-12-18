@@ -75,11 +75,12 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
       api.files("flows").catch(() => []),
       api.files("commands").catch(() => []),
       api.files("slash").catch(() => []),
-    ]).then(async ([messages, flows, commands, slash]) => {
+    ]).then(([messages, flows, commands, slash]) => {
       cachedFiles = {
-        messages: (
-          await Promise.all(messages.filter((f) => /^messages\/.+\.message\.json$/.test(f.path)).map(readEntry))
-        ).sort(byName),
+        messages: messages
+          .filter((f) => /^messages\/.+\.message\.json$/.test(f.path))
+          .map(readEntry)
+          .sort(byName),
         flows: flows.map((f) => f.path).filter((p) => /^flows\/[\w-]+\.flow\.json$/.test(p)),
         code: [...commands, ...slash].map((f) => f.path).filter((p) => isCode(p) && !isGenerated(p)),
       }

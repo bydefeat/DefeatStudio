@@ -6,7 +6,7 @@ import {
   findFunction,
   type MessagePayload,
 } from "@bydefeat/defeat.studio/core"
-import { api, type FileInfo } from "../lib/api"
+import type { FileInfo } from "../lib/api"
 
 export const EPHEMERAL = 64
 export const SILENT = 4096
@@ -304,20 +304,8 @@ export const stringify = (doc: DesignerDoc) => `${JSON.stringify(doc, null, 2)}\
 
 export type Entry = { path: string; kind?: "message" | "modal"; broken?: boolean }
 
-const entryCache = new Map<string, { mtime: number; entry: Entry }>()
-
-export const readEntry = async (f: FileInfo): Promise<Entry> => {
-  const cached = entryCache.get(f.path)
-  if (cached && cached.mtime === f.mtime) return cached.entry
-  let entry: Entry
-  try {
-    entry = { path: f.path, kind: parseDoc(await api.read(f.path), f.path).kind }
-  } catch {
-    entry = { path: f.path, broken: true }
-  }
-  entryCache.set(f.path, { mtime: f.mtime, entry })
-  return entry
-}
+export const readEntry = (f: FileInfo): Entry =>
+  f.kind ? { path: f.path, kind: f.kind } : { path: f.path, broken: true }
 
 export const byName = (a: { path: string }, b: { path: string }) =>
   docName(a.path).localeCompare(docName(b.path), undefined, { numeric: true, sensitivity: "base" })

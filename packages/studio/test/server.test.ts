@@ -254,6 +254,33 @@ describe("API", () => {
     expect((await api("/api/file", { method: "PUT", body: { path: "messages/a.json", content: 5 } })).status).toBe(400)
   })
 
+  test("the file list carries each message file's kind and follows rewrites", async () => {
+    const put = (path: string, content: unknown) =>
+      api("/api/file", { method: "PUT", body: { path, content: JSON.stringify(content) } })
+    const kinds = async () =>
+      Object.fromEntries(
+        (await api("/api/files?dir=messages")).json.files.map((f: { path: string; kind?: string; broken?: true }) => [
+          f.path,
+          f.kind ?? (f.broken ? "broken" : "none"),
+        ]),
+      )
+    await put("messages/k1.message.json", { version: 1, kind: "message", message: { content: "a" } })
+    await put("messages/k2.message.json", { version: 1, kind: "modal", modal: { title: "t", components: [] } })
+    await put("messages/k3.message.json", { version: 1, kind: "message" })
+    await put("messages/k4.json", { version: 1, kind: "message", message: {} })
+    expect(await kinds()).toMatchObject({
+      "messages/k1.message.json": "message",
+      "messages/k2.message.json": "modal",
+      "messages/k3.message.json": "broken",
+      "messages/k4.json": "none",
+    })
+    await put("messages/k1.message.json", { version: 1, kind: "modal", modal: { components: [] } })
+    await put("messages/k3.message.json", { version: 1, kind: "message", message: { content: "fixed" } })
+    expect(await kinds()).toMatchObject({ "messages/k1.message.json": "modal", "messages/k3.message.json": "message" })
+    for (const n of ["k1.message", "k2.message", "k3.message", "k4"])
+      await api(`/api/file?path=messages/${n}.json`, { method: "DELETE" })
+  })
+
   test("create refuses to overwrite, move renames inside the project", async () => {
     const put = (path: string, content: string, create?: boolean) =>
       api("/api/file", { method: "PUT", body: { path, content, create } })
