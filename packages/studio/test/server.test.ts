@@ -1,5 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { request } from "node:http"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
@@ -165,6 +175,30 @@ describe("security", () => {
     expect((await authed(`/api/file?path=${encodeURIComponent("../x")}`, { method: "DELETE" })).status).toBe(400)
   })
 
+  test("a dangling junction cannot create folders outside the project", async () => {
+    symlinkSync(join(outside, "made"), join(root, "flows", "dangling"), "junction")
+    try {
+      const write = await authed("/api/file", {
+        method: "PUT",
+        body: { path: "flows/dangling/new.json", content: "x" },
+      })
+      expect(write.status).toBe(403)
+      expect(existsSync(join(outside, "made"))).toBe(false)
+    } finally {
+      rmSync(join(root, "flows", "dangling"))
+    }
+  })
+
+  test("request bodies over 5 MB get a 413 answer", async () => {
+    const r = await authed("/api/file", {
+      method: "PUT",
+      body: { path: "messages/big.json", content: "x".repeat(6 * 1024 * 1024) },
+    })
+    expect(r.status).toBe(413)
+    expect(JSON.parse(r.body)).toEqual({ error: "Request body is too large" })
+    expect(existsSync(join(root, "messages", "big.json"))).toBe(false)
+  })
+
   test("WebSocket needs the cookie and a matching Origin", async () => {
     const refused = (headers: Record<string, string>) =>
       new Promise<number>((resolve) => {
@@ -218,6 +252,43 @@ describe("API", () => {
     expect((await api("/api/file?path=slash/new/deep.js", { method: "DELETE" })).json).toEqual({ deleted: true })
     expect((await api("/api/file?path=slash/new", { method: "DELETE" })).status).toBe(400)
     expect((await api("/api/file", { method: "PUT", body: { path: "messages/a.json", content: 5 } })).status).toBe(400)
+  })
+
+  test("a junction loop inside the project is listed once", async () => {
+    symlinkSync(join(root, "commands"), join(root, "commands", "self"), "junction")
+    try {
+      const files = (await api("/api/files?dir=commands")).json.files.map((f: { path: string }) => f.path)
+      expect(files).toEqual(["commands/js.mjs", "commands/ping.ds"])
+    } finally {
+      rmSync(join(root, "commands", "self"))
+    }
+  })
+
+  test("concurrent saves of one flow leave only the file of the saved trigger", async () => {
+    const at = { x: 0, y: 0 }
+    const base = {
+      version: 1,
+      name: "race",
+      nodes: [
+        { id: "t", type: "trigger", position: at },
+        { id: "a", type: "code", position: at, data: { code: "Hi" } },
+      ],
+      edges: [{ from: "t", port: "next", to: "a" }],
+    }
+    const prefix = { ...base, trigger: { kind: "prefix", name: "race" } }
+    const slash = { ...base, trigger: { kind: "slash", name: "race", description: "Race" } }
+    for (let i = 0; i < 10; i++) {
+      await Promise.all([
+        api("/api/flow", { method: "PUT", body: { flow: prefix } }),
+        api("/api/flow", { method: "PUT", body: { flow: slash } }),
+      ])
+      const kind = JSON.parse(readFileSync(join(root, "flows", "race.flow.json"), "utf8")).trigger.kind
+      expect([
+        existsSync(join(root, "commands", "flows", "race.js")),
+        existsSync(join(root, "slash", "flows", "race.js")),
+      ]).toEqual([kind === "prefix", kind === "slash"])
+    }
+    await api("/api/flow?name=race", { method: "DELETE" })
   })
 
   test("check returns errors with spans", async () => {
@@ -422,7 +493,17 @@ describe.skipIf(!worker)("simulator through the server", () => {
       ],
       edges: [{ from: "t", port: "next", to: "m" }],
     }
-    for (const flow of [roll, form])
+    const greet: FlowDoc = {
+      version: 1,
+      name: "greet",
+      trigger: { kind: "slash", name: "greet", description: "Greet" },
+      nodes: [
+        { id: "t", type: "trigger", position: at },
+        { id: "c", type: "code", position: at, data: { code: "Hi $username" } },
+      ],
+      edges: [{ from: "t", port: "next", to: "c" }],
+    }
+    for (const flow of [roll, form, greet])
       expect((await api("/api/flow", { method: "PUT", body: { flow } })).json.errors).toEqual([])
     const ws = socket({ cookie, origin })
     await new Promise((r) => ws.once("open", r))
@@ -453,10 +534,15 @@ describe.skipIf(!worker)("simulator through the server", () => {
         components: [{ type: 18, label: "Name", component: { type: 4, custom_id: "n", style: 1, required: false } }],
       },
     })
+    expect(
+      (await api("/api/sim/slash", { method: "POST", body: { input: "/greet" } })).json.replies.at(-1).content,
+    ).toBe("Hi alice")
     await new Promise((r) => setTimeout(r, 200))
     const fileOf = (command: string) => new Set(traces.filter((e) => e.command === command).map((e) => e.file))
     expect(fileOf("test")).toEqual(new Set(["<playground>"]))
     expect(fileOf("roll")).toEqual(new Set(["flows/roll.flow.json"]))
+    expect(fileOf("open")).toEqual(new Set(["flows/form.flow.json"]))
+    expect(fileOf("greet")).toEqual(new Set(["flows/greet.flow.json"]))
     const failed = await api("/api/sim/start", { method: "POST", body: { code: "$nope" } })
     expect(failed.status).toBe(500)
     expect(failed.json.error).toContain("<playground>")
@@ -466,5 +552,30 @@ describe.skipIf(!worker)("simulator through the server", () => {
     expect((await api("/api/sim/stop", { method: "POST" })).status).toBe(200)
     expect((await api("/api/sim/say", { method: "POST", body: { text: "!ping" } })).status).toBe(409)
     ws.close()
+  }, 60000)
+
+  test("command files run their top-level code in the simulator's process, not the server", async () => {
+    const pidFile = join(root, ".defeat", "where.txt")
+    writeFileSync(
+      join(root, "commands", "where.mjs"),
+      `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid))\nexport default { name: "where", code: "here" }\n`,
+    )
+    try {
+      const started = await api("/api/sim/start", { method: "POST", body: {} })
+      expect(started.status).toBe(200)
+      expect(started.json.warnings).toEqual([])
+      expect(started.json.commands).toBeGreaterThanOrEqual(3)
+      expect(Number(readFileSync(pidFile, "utf8"))).not.toBe(process.pid)
+      const replies = (await api("/api/sim/say", { method: "POST", body: { text: "!where" } })).json.replies
+      expect(replies.at(-1)).toEqual({ content: "here" })
+      writeFileSync(join(root, "commands", "bad.mjs"), "throw new Error('boom')\n")
+      const warned = (await api("/api/sim/start", { method: "POST", body: {} })).json.warnings
+      expect(warned).toEqual(["commands/bad.mjs: boom"])
+    } finally {
+      rmSync(join(root, "commands", "where.mjs"), { force: true })
+      rmSync(join(root, "commands", "bad.mjs"), { force: true })
+      rmSync(pidFile, { force: true })
+      await api("/api/sim/stop", { method: "POST" })
+    }
   }, 60000)
 })

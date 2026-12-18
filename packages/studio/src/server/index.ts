@@ -88,13 +88,14 @@ const body = (req: IncomingMessage): Promise<Record<string, unknown>> =>
     const chunks: Buffer[] = []
     let size = 0
     req.on("data", (c: Buffer) => {
+      if (size > MAX_BODY) return
       size += c.length
-      if (size > MAX_BODY) {
-        reject(new HttpError(413, "Request body is too large"))
-        req.destroy()
-      } else chunks.push(c)
+      if (size <= MAX_BODY) return void chunks.push(c)
+      chunks.length = 0
+      reject(new HttpError(413, "Request body is too large"))
     })
     req.on("end", () => {
+      if (size > MAX_BODY) return
       const raw = Buffer.concat(chunks).toString("utf8")
       if (!raw) return resolve({})
       try {
@@ -215,7 +216,7 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
           applicationCommands,
           extensions,
         })) as Record<string, unknown>
-        return json(res, 200, { ...result, commands: commands.length + applicationCommands.length, warnings })
+        return json(res, 200, { ...result, warnings: [...warnings, ...((result.warnings as string[]) ?? [])] })
       }
       case "POST /api/sim/stop":
         await sim.stop()

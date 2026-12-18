@@ -1,5 +1,6 @@
 import { createRequire } from "node:module"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { format } from "node:util"
 import { type Base, createSim, type Session, type Sim } from "./sim"
 
@@ -17,9 +18,30 @@ const live = () => {
   return session
 }
 const load = (root: string, name: string): Record<string, any> => createRequire(join(root, "package.json"))(name)
+let imports = 0
+const expand = async (root: string, list: Record<string, any>[], warnings: string[]) => {
+  const out: any[] = []
+  for (const c of list) {
+    if (typeof c.import !== "string") {
+      out.push(c)
+      continue
+    }
+    try {
+      const mod = await import(`${pathToFileURL(join(root, c.import)).href}?t=${++imports}`)
+      for (const command of [mod.default].flat())
+        if (command && typeof command === "object") out.push({ ...plain(command), path: c.import })
+    } catch (e) {
+      warnings.push(`${c.import}: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  return out
+}
 
 const METHODS: Record<string, (p: any) => Promise<unknown>> = {
-  start: async ({ root, commands, applicationCommands, extensions = [] }) => {
+  start: async ({ root, commands: given = [], applicationCommands: slash = [], extensions = [] }) => {
+    const warnings: string[] = []
+    const commands = await expand(root, given, warnings)
+    const applicationCommands = await expand(root, slash, warnings)
     const DefeatScript = load(root, "@bydefeat/defeatscript")
     const loaded = await Promise.all(
       (extensions as string[]).map(async (name) => ({
@@ -37,7 +59,7 @@ const METHODS: Record<string, (p: any) => Promise<unknown>> = {
       extensions: loaded,
       trace: { sink: (data: unknown) => post({ event: "trace", data: plain(data) }) },
     })
-    return { world: sim.world }
+    return { world: sim.world, commands: commands.length + applicationCommands.length, warnings }
   },
   say: (p) => live().say(p.text, p.user),
   click: (p) => live().click(p.target, p.user),

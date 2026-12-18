@@ -1,8 +1,7 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { lstatSync, readFileSync, realpathSync } from "node:fs"
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
-import { pathToFileURL } from "node:url"
 import { compileFlow, flowFiles, nodeAt } from "../core/flow"
 import type { FlowDoc, FlowError, FlowResult } from "../core/types"
 
@@ -57,9 +56,25 @@ export interface CodeError {
 }
 
 const inside = (root: string, path: string) => path === root || path.startsWith(root + sep)
+const exists = (path: string) => {
+  try {
+    lstatSync(path)
+    return true
+  } catch {
+    return false
+  }
+}
+const real = (path: string) => {
+  try {
+    return realpathSync(path)
+  } catch {
+    return undefined
+  }
+}
 
 export class Project {
   readonly root: string
+  private flows: Promise<unknown> = Promise.resolve()
 
   constructor(root: string) {
     this.root = realpathSync(root)
@@ -76,8 +91,9 @@ export class Project {
     if (!DIRS.includes(clean[0] ?? "")) throw new HttpError(403, `Only ${DIRS.join(", ")} can be accessed`)
     const full = join(this.root, ...clean)
     let probe = full
-    while (!existsSync(probe)) probe = dirname(probe)
-    if (!inside(this.root, realpathSync(probe))) throw new HttpError(403, "Path leaves the project")
+    while (!exists(probe)) probe = dirname(probe)
+    const target = real(probe)
+    if (!target || !inside(this.root, target)) throw new HttpError(403, "Path leaves the project")
     return full
   }
 
@@ -87,7 +103,11 @@ export class Project {
 
   async list(dir?: string) {
     const out: { path: string; size: number; mtime: number }[] = []
+    const seen = new Set<string>()
     const walk = async (full: string) => {
+      const dir = await realpath(full).catch(() => undefined)
+      if (!dir || seen.has(dir)) return
+      seen.add(dir)
       const entries = await readdir(full, { withFileTypes: true }).catch(() => [])
       for (const e of entries) {
         if (e.name === "node_modules" || e.name === ".git") continue
@@ -225,7 +245,17 @@ export class Project {
     return { ...result, checked }
   }
 
-  async saveFlow(flow: unknown) {
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.flows.then(task, task)
+    this.flows = run.catch(() => {})
+    return run
+  }
+
+  saveFlow(flow: unknown) {
+    return this.serial(() => this.writeFlow(flow))
+  }
+
+  private async writeFlow(flow: unknown) {
     const result = this.compileFlow(flow)
     const name = (flow as FlowDoc).name
     if (typeof name !== "string" || !/^[\w-]{1,64}$/.test(name))
@@ -240,16 +270,19 @@ export class Project {
     return { ...result, saved, removed }
   }
 
-  async deleteFlow(name: unknown) {
+  deleteFlow(name: unknown) {
     if (typeof name !== "string" || !/^[\w-]{1,64}$/.test(name)) throw new HttpError(400, "Invalid flow name")
-    const removed: string[] = []
-    for (const path of [`flows/${name}.flow.json`, ...flowFiles(name)]) if (await this.remove(path)) removed.push(path)
-    return { removed }
+    return this.serial(async () => {
+      const removed: string[] = []
+      for (const path of [`flows/${name}.flow.json`, ...flowFiles(name)])
+        if (await this.remove(path)) removed.push(path)
+      return { removed }
+    })
   }
 
   async simCommands(adhoc?: { code: string; name?: string; type?: string }) {
     const commands: Record<string, unknown>[] = []
-    const applicationCommands: { data: Record<string, unknown>; code?: string; type?: string }[] = []
+    const applicationCommands: Record<string, unknown>[] = []
     const warnings: string[] = []
     const files = await this.list().catch(() => [])
     const flowOutputs = new Set<string>()
@@ -280,14 +313,7 @@ export class Project {
           continue
         }
         if (!/\.(m?js|ts)$/.test(f.path) || f.path.endsWith(".d.ts")) continue
-        const url = `${pathToFileURL(join(this.root, f.path)).href}?t=${Date.now()}`
-        const mod = (await import(url)) as { default?: unknown }
-        for (const c of [mod.default].flat()) {
-          if (!c || typeof c !== "object") continue
-          const command = { ...JSON.parse(JSON.stringify(c)), path: f.path }
-          if (top === "slash") applicationCommands.push(command)
-          else commands.push(command)
-        }
+        ;(top === "slash" ? applicationCommands : commands).push({ import: f.path })
       } catch (e) {
         warnings.push(`${f.path}: ${e instanceof Error ? e.message : String(e)}`)
       }

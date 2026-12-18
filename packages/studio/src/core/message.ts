@@ -4,7 +4,7 @@ import type { Component, DefaultValue, DesignerDoc, Embed, Emoji, MessagePayload
 const isIdentStart = (c: string | undefined) => !!c && /[A-Za-z_]/.test(c)
 const isIdent = (c: string | undefined) => !!c && /\w/.test(c)
 
-const callEnd = (text: string, at: number): number => {
+const callEnd = (text: string, at: number, raw = false): number => {
   if (text[at] !== "$") return at
   let i = at + 1
   if (text[i] === "!") i++
@@ -12,8 +12,9 @@ const callEnd = (text: string, at: number): number => {
   if (!isIdentStart(text[i])) return at
   const nameStart = i
   while (isIdent(text[i])) i++
-  const fn = findFunction(`$${text.slice(nameStart, i)}`)
-  if (!fn) return at
+  const name = `$${text.slice(nameStart, i)}`
+  const fn = findFunction(name)
+  if (!raw && fn?.name !== name) return at
   if (text[i] === "[") {
     let depth = 0
     let j = i
@@ -22,9 +23,9 @@ const callEnd = (text: string, at: number): number => {
       else if (text[j] === "[") depth++
       else if (text[j] === "]" && --depth === 0) break
     }
-    if (j >= text.length) return at
+    if (j >= text.length) return raw ? text.length : at
     i = j + 1
-  } else if (fn.brackets === "required") return at
+  } else if (!raw && fn?.brackets === "required") return at
   while (text[i] === "." && isIdentStart(text[i + 1])) {
     i++
     while (isIdent(text[i])) i++
@@ -44,6 +45,25 @@ export function escapeText(text: string): string {
     const ch = text[i] as string
     out += "\\[];$".includes(ch) ? `\\${ch}` : ch
     i++
+  }
+  return out
+}
+
+export function escapeCode(code: string): string {
+  let out = ""
+  for (let i = 0; i < code.length; ) {
+    const end = callEnd(code, i, true)
+    if (end > i) {
+      out += code.slice(i, end)
+      i = end
+    } else if (code[i] === "\\") {
+      out += code.slice(i, i + 2)
+      i += 2
+    } else {
+      const ch = code[i] as string
+      out += "[];".includes(ch) ? `\\${ch}` : ch
+      i++
+    }
   }
   return out
 }

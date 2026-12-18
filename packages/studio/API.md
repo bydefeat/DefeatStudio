@@ -36,7 +36,7 @@ API errors are `{ "error": string }` with these statuses:
 | Status | Meaning |
 |---|---|
 | 400 | Bad input: body is not a JSON object, missing field, path with `..`, absolute path, invalid flow name |
-| 401 / 403 | Security checks above. `403` also for paths outside `flows/`, `messages/`, `commands/`, `slash/`, or a symlink that leaves the project |
+| 401 / 403 | Security checks above. `403` also for paths outside `flows/`, `messages/`, `commands/`, `slash/`, or a symlink or junction that leaves the project or leads nowhere |
 | 404 | File not found, unknown API route |
 | 409 | DefeatScript is not installed in the project (`/api/check`), or a simulator action with no session: before `/api/sim/start`, after a failed start or after `/api/sim/stop` |
 | 413 | Body over 5 MB |
@@ -70,7 +70,7 @@ Only `flows/`, `messages/`, `commands/` and `slash/` are reachable.
 
 | Request | Response |
 |---|---|
-| `GET /api/files` or `GET /api/files?dir=flows` | `{ files: { path, size, mtime }[] }`, recursive, sorted by path. Skips `node_modules`, `.git` and symlinks that leave the project |
+| `GET /api/files` or `GET /api/files?dir=flows` | `{ files: { path, size, mtime }[] }`, recursive, sorted by path. Skips `node_modules`, `.git` and symlinks that leave the project, and lists a folder reached twice through links (a junction loop) once |
 | `GET /api/file?path=messages/rules.message.json` | `{ path, content }` (UTF-8 text) |
 | `PUT /api/file` with `{ path, content }` | `{ path }`. Creates missing folders |
 | `DELETE /api/file?path=...` | `{ deleted: boolean }` (`false` if it did not exist; folders give `400`) |
@@ -97,7 +97,7 @@ Designer documents are saved and loaded with these endpoints. The UI owns their 
 
 `FlowResult` is `{ code, map, errors, file? }` from the core's `compileFlow`. The server adds the DefeatScript errors of `code`, each mapped to the innermost node that contains it: `{ nodeId?, message, span: { start, end } }`. `checked` is `false` when DefeatScript is not installed (then only graph errors are reported).
 
-`PUT /api/flow` always writes `flows/<name>.flow.json`. When there are no errors at all it also writes the generated file (`commands/flows/<name>.js` or `slash/flows/<name>.js`) and removes the other one if the trigger kind changed. With errors, the previously generated file is left as it was, so a running bot keeps the last working version. `saved` and `removed` list the paths touched.
+Saves and deletes of flows run one at a time. `PUT /api/flow` always writes `flows/<name>.flow.json`. When there are no errors at all it also writes the generated file (`commands/flows/<name>.js` or `slash/flows/<name>.js`) and removes the other one if the trigger kind changed. With errors, the previously generated file is left as it was, so a running bot keeps the last working version. `saved` and `removed` list the paths touched.
 
 ### Simulator
 
@@ -106,7 +106,7 @@ The Discord simulator (`@bydefeat/defeat.sim`) runs in a child process. It patch
 `POST /api/sim/start` with `{ code?, name?, type? }` (re)starts a session with:
 
 - every `commands/**/*.ds` file (name from the file name);
-- every `commands/**` and `slash/**` `.js`/`.mjs`/`.ts` file that is not under a `flows/` folder (imported, so they run);
+- every `commands/**` and `slash/**` `.js`/`.mjs`/`.ts` file that is not under a `flows/` folder (imported in the simulator's process, so their top-level code runs there, never in the server);
 - every `flows/*.flow.json`, compiled fresh (so unsaved generated files do not matter);
 - an ad-hoc command when `code` is given: `{ name: name ?? "test", type?, code }`. With a `type` and no `name` it has no name (an `interactionCreate` command without a name runs for every component);
 - the project's `@bydefeat/defeat.db`, `canvas`, `music`, `linked`, `minecraft` extensions.
@@ -148,7 +148,7 @@ Server-to-client JSON messages only. On connect the server sends the bot state.
 
 | Message | When |
 |---|---|
-| `{ type: "file", path, kind: "change" \| "delete" }` | Any file in the project changed (one recursive `fs.watch`; `node_modules`, `.git` and `.defeat` ignored). Debounced 30 ms per path. Includes changes made by Studio itself |
+| `{ type: "file", path, kind: "change" \| "delete" }` | A file in `flows/`, `messages/`, `commands/` or `slash/` changed (one recursive `fs.watch` per folder, `node_modules` ignored; a folder created later is picked up). Debounced 30 ms per path. Includes changes made by Studio itself |
 | `{ type: "trace", event: TraceEvent }` | A new line in `.defeat/trace.jsonl` (written by the real bot). Only lines added after the server started; rotation and truncation restart from the top of the new file |
 | `{ type: "log", stream, line }` | A line of bot output |
 | `{ type: "bot", running, startedAt?, code?, stopped? }` | The bot started (`startedAt`, ms since the epoch, also sent on connect while it runs) or stopped. `code` is the exit code when the bot exited on its own; after `POST /api/bot/stop` it is `null` with `stopped: true` |
@@ -174,7 +174,7 @@ interface ModalPayload { custom_id: string; title: string; components: Component
 
 The payload is plain Discord JSON (`Embed` and `Component` follow the Discord API field names: `type`, `style`, `custom_id`, `accent_color`, `items`, `accessory`, `component`...). `vars` holds sample values for the preview (`{ "$username": "alice" }`).
 
-Text fields may contain DefeatScript calls (`$username`, `$getUserVar[coins]`). Everything else is literal: the code generator escapes it.
+Text fields may contain DefeatScript calls (`$username`, `$getUserVar[coins]`). Everything else is literal: the code generator escapes it. Function names are case-sensitive, as in DefeatScript: `$Username` stays literal text.
 
 Supported content:
 
@@ -228,7 +228,7 @@ Output ports (`ports(node)` in the core):
 
 Node data:
 
-- `if.conditions`, `code.code` and code-kind arguments of `call` (`lazy`, `lazyExpr`, `expr`, `source`) are raw DefeatScript.
+- `if.conditions`, `code.code` and code-kind arguments of `call` (`lazy`, `lazyExpr`, `expr`, `source`) are raw DefeatScript. A Code node inside a block, and `lazy` or `source` arguments, get their `[ ] ;` outside of calls escaped, so the code means what it means at the top level (`a; b` in an If branch prints `a; b`).
 - `switch.value`, `switch.cases`, `loop.times`, `loop.variable`, `message.channel` and the other `call` arguments are text: DefeatScript calls inside pass through, `[ ] ; $ \` elsewhere are escaped.
 - `call.fn` is a function name from the catalog, `call.args` its arguments by position (rest arguments repeat the last spec). Trailing empty arguments are dropped. When any other node mentions `$get[<this node id>]`, or the function returns a value (and takes no code argument), the call is generated as `$let[<id>;$fn[...]]`, so a call never prints its result into the reply. Node IDs are `[A-Za-z0-9_-]+`, so the UI can offer `$get[n3]` in a variable picker.
 - `message.send` defaults to `interaction` for slash, context and component triggers (`$interactionReply[...]`) and to `channel` otherwise (`$sendMessage[<channel or $channelID>;...]`). A modal document generates `$modal...$showModal` and needs an interaction trigger.

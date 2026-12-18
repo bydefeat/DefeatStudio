@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { findFunction } from "../src/core/catalog"
 import { checkFlow, compileFlow, nodeAt, ports } from "../src/core/flow"
 import type { FlowDoc, FlowEdge, FlowNode, Trigger } from "../src/core/types"
-import { DS, errorsOf, registry } from "./helpers"
+import { DS, errorsOf, registry, runText } from "./helpers"
 
 const at = { x: 0, y: 0 }
 const trigger: FlowNode = { id: "t", type: "trigger", position: at }
@@ -325,5 +325,23 @@ describe("flow codegen", () => {
     expect(compileFlow(f).code).toBe(
       "$setUserVar[coins;1\\;2]\n$while[$get[x] < 3;$let[x;$sum[$get[x];1]]]\n$let[a;$authorID]",
     )
+  })
+
+  test("raw code keeps its meaning inside blocks and code arguments", async () => {
+    const text = "Price: 5; tax [incl.] ][ $sum[1;2]"
+    const nested = flow(
+      [{ id: "if", type: "if", position: at, data: { conditions: ["1 == 1"] } }, code("c", text)],
+      [e("t", "if"), e("if", "c", "branch:0")],
+    )
+    const top = flow([code("c", text)], [e("t", "c")])
+    const arg = flow(
+      [{ id: "i", type: "call", position: at, data: { fn: "$if", args: ["1 == 1", text] } }],
+      [e("t", "i")],
+    )
+    for (const f of [nested, top, arg]) expect(errorsOf(compileFlow(f).code)).toEqual([])
+    const shown = "Price: 5; tax [incl.] ][ 3"
+    expect((await runText(compileFlow(nested).code))?.trim()).toBe(shown)
+    expect(await runText(compileFlow(top).code)).toBe(shown)
+    expect(await runText(compileFlow(arg).code)).toBe(shown)
   })
 })

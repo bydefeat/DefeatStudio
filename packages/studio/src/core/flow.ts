@@ -1,6 +1,6 @@
 import { findFunction, getCatalog } from "./catalog"
 import { validateMessage } from "./limits"
-import { escapeText, messageContent, messageSetup, modalLines } from "./message"
+import { escapeCode, escapeText, messageContent, messageSetup, modalLines } from "./message"
 import type { CodeMap, FlowDoc, FlowError, FlowFile, FlowNode, FlowResult, Trigger } from "./types"
 
 export const ports = (node: FlowNode): string[] => {
@@ -159,7 +159,8 @@ const callCode = (flow: FlowDoc, node: FlowNode & { type: "call" }): string => {
   const specs = def?.args ?? []
   const args = node.data.args.map((a, i) => {
     const spec = specs[Math.min(i, specs.length - 1)]
-    return spec && RAW_KINDS.includes(spec.kind) ? a : escapeText(a)
+    if (!spec || !RAW_KINDS.includes(spec.kind)) return escapeText(a)
+    return spec.kind === "lazy" || spec.kind === "source" ? escapeCode(a) : a
   })
   while (args.length && args[args.length - 1] === "") args.pop()
   const code = def?.brackets === "none" || !args.length ? name : `${name}[${args.join(";")}]`
@@ -259,7 +260,7 @@ class Writer {
         break
       }
       case "code":
-        this.line(indent, node.data.code)
+        this.line(indent, indent ? escapeCode(node.data.code) : node.data.code)
         break
       case "call":
         this.line(indent, callCode(this.flow, node))

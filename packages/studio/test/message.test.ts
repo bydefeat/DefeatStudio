@@ -24,6 +24,12 @@ describe("escapeText", () => {
     expect(escapeText("$getUserVar[coins")).toBe("\\$getUserVar\\[coins")
   })
 
+  test("function names are case-sensitive like DefeatScript, so other casings stay literal", async () => {
+    expect(escapeText("Try $Ping or $USERNAME")).toBe("Try \\$Ping or \\$USERNAME")
+    expect(errorsOf(escapeText("Try $Ping or $USERNAME"))).toEqual([])
+    expect(await runText(escapeText("Try $Ping or $USERNAME"))).toBe("Try $Ping or $USERNAME")
+  })
+
   test("escaped text evaluates back to itself, at top level and inside arguments", async () => {
     const samples = ["a;b", "[x]", "]]", "back\\slash", "$5 and $ alone", "semi;colon]and[brackets", "\\x"]
     for (const s of samples) {
