@@ -446,6 +446,43 @@ const body = ([action, ...a]: Step) =>
             ? { customId: a[0], values: a[1], user: a[2] }
             : { name: a[0], data: a[1] }
 
+const panels = async (page: Page) => {
+  console.log("Panels")
+  await page.goto(`${base}/#/flows/e2e`)
+  await page.waitForSelector('.react-flow__node[data-id="n1"]')
+  const list = page.getByRole("complementary", { name: "Flows" })
+  const inspector = page.getByRole("complementary", { name: "Inspector" })
+  const width = async () => (await page.locator(".react-flow").boundingBox())?.width ?? 0
+  check(
+    "a wide window shows the flow list and the inspector",
+    (await list.isVisible()) && (await inspector.isVisible()),
+  )
+  const full = await width()
+  await page.getByRole("button", { name: "Hide flow list" }).click()
+  await page.getByRole("button", { name: "Hide inspector" }).click()
+  check("hiding both panels gives the canvas their room", await until(async () => (await width()) > full + 500))
+  await page.reload()
+  await page.waitForSelector('.react-flow__node[data-id="n1"]')
+  check("hidden panels stay hidden after a reload", !(await list.isVisible()) && !(await inspector.isVisible()))
+  await page.getByRole("button", { name: "Show flow list" }).click()
+  await page.getByRole("button", { name: "Show inspector" }).click()
+  check("both panels come back", (await list.isVisible()) && (await inspector.isVisible()))
+  await page.evaluate(() => {
+    localStorage.removeItem("flows.list")
+    localStorage.removeItem("flows.inspector")
+  })
+  await page.setViewportSize({ width: 820, height: 700 })
+  await page.reload()
+  await page.waitForSelector('.react-flow__node[data-id="n1"]')
+  check("a narrow window starts with the flow list hidden", !(await list.isVisible()) && (await inspector.isVisible()))
+  check("a narrow window keeps the canvas usable", (await width()) >= 400, await width())
+  await shot(page, "narrow")
+  await page.setViewportSize({ width: 1480, height: 900 })
+  await page.evaluate(() => localStorage.removeItem("flows.list"))
+  await page.reload()
+  await page.waitForSelector('.react-flow__node[data-id="n1"]')
+}
+
 const templates = async () => {
   console.log("Templates compile and run on the simulator")
   for (const t of TEMPLATES)
@@ -649,6 +686,7 @@ try {
   await page.getByText("Build a bot with Flows").waitFor({ timeout: 30000 })
   check("an empty project shows the template gallery", true)
   await editor(page)
+  await panels(page)
   await gallery(page)
   await templates()
   await perf(page)

@@ -219,16 +219,23 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
               }
             : undefined,
         )
-        const runnable = commands.filter((c) => {
-          if (typeof c.code !== "string") return true
-          const [error] = errorsIn(c.code)
-          if (error) warnings.push(`${c.path}: ${error.message} at ${error.line}:${error.col} (fix it to run it)`)
-          return !error
-        })
+        const expanded = (await sim.call("expand", { root: project.root, commands, applicationCommands })) as {
+          commands: Record<string, unknown>[]
+          applicationCommands: Record<string, unknown>[]
+          warnings: string[]
+        }
+        warnings.push(...expanded.warnings)
+        const runnable = (list: Record<string, unknown>[]) =>
+          list.filter((c) => {
+            if (typeof c.code !== "string") return true
+            const [error] = errorsIn(c.code)
+            if (error) warnings.push(`${c.path}: ${error.message} at ${error.line}:${error.col} (fix it to run it)`)
+            return !error
+          })
         const result = (await sim.start({
           root: project.root,
-          commands: runnable,
-          applicationCommands,
+          commands: runnable(expanded.commands),
+          applicationCommands: runnable(expanded.applicationCommands),
           extensions,
         })) as Record<string, unknown>
         return json(res, 200, {

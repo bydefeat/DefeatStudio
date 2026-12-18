@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.2
+
+### @bydefeat/defeat.sim 1.1.1
+
+- The worker has an `expand` method that loads JavaScript and TypeScript command files and returns their commands without starting a session, so a caller can check them first.
+
+### @bydefeat/defeat.studio
+
+- Needs `@bydefeat/defeat.sim` 1.1.1.
+- Playground: a JavaScript or TypeScript command file (in `commands/` or `slash/`) whose DefeatScript does not compile is skipped with a warning, like a broken `.ds` file, instead of failing the whole start.
+- Flows: buttons at the left of the toolbar and next to Generated code hide and show the flow list and the inspector, and the choice is remembered. A window narrower than 1100 px starts with the flow list hidden, so the canvas keeps room.
+
 ## 1.1.1
 
 ### @bydefeat/defeat.preview 1.0.1

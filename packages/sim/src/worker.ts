@@ -38,6 +38,14 @@ const expand = async (root: string, list: Record<string, any>[], warnings: strin
 }
 
 const METHODS: Record<string, (p: any) => Promise<unknown>> = {
+  expand: async ({ root, commands = [], applicationCommands = [] }) => {
+    const warnings: string[] = []
+    return {
+      commands: await expand(root, commands, warnings),
+      applicationCommands: await expand(root, applicationCommands, warnings),
+      warnings,
+    }
+  },
   start: async ({ root, commands: given = [], applicationCommands: slash = [], extensions = [] }) => {
     const warnings: string[] = []
     const commands = await expand(root, given, warnings)

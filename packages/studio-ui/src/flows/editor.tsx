@@ -10,6 +10,8 @@ import {
   LoaderCircle,
   Maximize,
   Network,
+  PanelLeft,
+  PanelRight,
   Pencil,
   Play,
   Plus,
@@ -67,6 +69,23 @@ export interface EditorProps {
   cache: Map<string, History>
   onDirty: (name: string, dirty: boolean) => void
   others?: Entry[]
+  list: boolean
+  onToggleList: () => void
+}
+
+export const usePanel = (key: string, minWidth: number) => {
+  const [open, setOpen] = useState(() => {
+    const saved = loadKey(key)
+    return saved ? saved === "1" : innerWidth >= minWidth
+  })
+  const set = useCallback(
+    (next: boolean) => {
+      saveKey(key, next ? "1" : "0")
+      setOpen(next)
+    },
+    [key],
+  )
+  return [open, () => set(!open), set] as const
 }
 
 const resume = (cached: History | undefined, loaded: FlowDoc): History =>
@@ -134,7 +153,8 @@ function Status({ result, pending, error }: { result?: CompiledFlow; pending: bo
   )
 }
 
-function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty, others }: EditorProps) {
+function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty, others, list, onToggleList }: EditorProps) {
+  const [inspector, toggleInspector] = usePanel("flows.inspector", 0)
   const [state, dispatch] = useReducer(reducer, cache.get(name), (cached) => resume(cached, loaded))
   const { doc } = state
   current.doc = doc
@@ -570,6 +590,12 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty, othe
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="@container flex h-11 shrink-0 items-center gap-3 border-b bg-panel px-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
+          <IconButton
+            icon={PanelLeft}
+            label={list ? "Hide flow list" : "Show flow list"}
+            active={list}
+            onClick={onToggleList}
+          />
           <h1 className="max-w-[75%] shrink-0 truncate text-[13.5px] font-semibold" data-tip={name}>
             {name}
           </h1>
@@ -622,6 +648,12 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty, othe
           <IconButton icon={Network} label="Tidy up layout" onClick={arrange} />
           <IconButton icon={Maximize} label="Fit view" onClick={() => flow.fitView({ ...FIT, duration: 300 })} />
           <IconButton icon={Code} label="Generated code" active={showCode} onClick={() => setShowCode(!showCode)} />
+          <IconButton
+            icon={PanelRight}
+            label={inspector ? "Hide inspector" : "Show inspector"}
+            active={inspector}
+            onClick={toggleInspector}
+          />
           <div className="mx-1 h-4 w-px bg-border" />
           <Button
             icon={saving ? LoaderCircle : Save}
@@ -748,25 +780,27 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty, othe
             </div>
           )}
         </div>
-        <Inspector
-          doc={doc}
-          selected={visibleSelection}
-          errors={errors}
-          catalog={catalog}
-          fn={fn}
-          onChange={change}
-          onDelete={remove}
-        >
-          <FlowPanel
+        <div className={inspector ? "contents" : "hidden"}>
+          <Inspector
             doc={doc}
-            name={name}
-            path={path}
-            result={result}
-            onRename={(to) => onRename(live.current.doc, to)}
-            onFocus={focusNode}
-            onTrigger={() => trigger && setSelected([trigger.id])}
-          />
-        </Inspector>
+            selected={visibleSelection}
+            errors={errors}
+            catalog={catalog}
+            fn={fn}
+            onChange={change}
+            onDelete={remove}
+          >
+            <FlowPanel
+              doc={doc}
+              name={name}
+              path={path}
+              result={result}
+              onRename={(to) => onRename(live.current.doc, to)}
+              onFocus={focusNode}
+              onTrigger={() => trigger && setSelected([trigger.id])}
+            />
+          </Inspector>
+        </div>
       </div>
     </div>
   )

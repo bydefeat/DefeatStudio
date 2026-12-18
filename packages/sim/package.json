@@ -1,6 +1,6 @@
 {
   "name": "@bydefeat/defeat.sim",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Simulated Discord for DefeatScript: fake gateway, REST, voice, Lavalink, Minecraft and OAuth with a fixed world.",
   "type": "module",
   "license": "LGPL-3.0-or-later",

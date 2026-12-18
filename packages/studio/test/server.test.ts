@@ -564,6 +564,25 @@ describe.skipIf(!worker)("simulator through the server", () => {
     } finally {
       rmSync(join(root, "commands", "broken.ds"), { force: true })
     }
+    writeFileSync(join(root, "commands", "broken.mjs"), `export default { name: "broken", code: "$title[oops" }\n`)
+    writeFileSync(
+      join(root, "slash", "broken.mjs"),
+      `export default { data: { name: "broken", description: "x" }, code: "$title[oops" }\n`,
+    )
+    try {
+      const started = await api("/api/sim/start", { method: "POST", body: { code: "Fine" } })
+      expect(started.status).toBe(200)
+      expect(started.json.warnings).toHaveLength(2)
+      expect(started.json.warnings[0]).toStartWith("commands/broken.mjs: ")
+      expect(started.json.warnings[1]).toStartWith("slash/broken.mjs: ")
+      expect(await say("!test")).toEqual({ content: "Fine" })
+      expect((await api("/api/sim/slash", { method: "POST", body: { input: "/greet" } })).json.replies.at(-1)).toEqual({
+        content: "Hi alice",
+      })
+    } finally {
+      rmSync(join(root, "commands", "broken.mjs"), { force: true })
+      rmSync(join(root, "slash", "broken.mjs"), { force: true })
+    }
     expect((await api("/api/sim/start", { method: "POST", body: {} })).status).toBe(200)
     expect(await say("!ping")).toEqual({ content: "Pong!" })
     expect((await api("/api/sim/stop", { method: "POST" })).status).toBe(200)

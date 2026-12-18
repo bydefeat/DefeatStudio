@@ -7,7 +7,7 @@ import { setDirty } from "../lib/dirty"
 import { consume, useIntent } from "../lib/intent"
 import { go } from "../lib/route"
 import { useServer } from "../lib/ws"
-import { Editor } from "./editor"
+import { Editor, usePanel } from "./editor"
 import { FLOW_NAME, flowPath, nameOf, triggerSummary } from "./graph"
 import type { History } from "./history"
 import { type Entry, Sidebar, TemplateGallery, uniqueName } from "./sidebar"
@@ -36,6 +36,7 @@ export function Flows({ file }: { file?: string }) {
   const listing = useRef(0)
   const autoOpened = useRef(false)
   const intent = useIntent()
+  const [listOpen, toggleList, setList] = usePanel("flows.list", 1100)
 
   const refresh = useCallback(async () => {
     const id = ++listing.current
@@ -74,12 +75,13 @@ export function Flows({ file }: { file?: string }) {
     if (!intent) return
     if (intent.type === "new-flow") {
       consume(intent.id)
+      setList(true)
       setNewRequest(intent.id)
     } else if (intent.type === "flow-templates") {
       consume(intent.id)
       setGallery(true)
     }
-  }, [intent])
+  }, [intent, setList])
 
   useServer((m) => {
     if (m.type === "reconnect") return void refresh()
@@ -205,50 +207,56 @@ export function Flows({ file }: { file?: string }) {
 
   return (
     <div className="flex min-w-0 flex-1">
-      <Sidebar
-        entries={entries}
-        active={name}
-        dirty={dirty}
-        request={newRequest}
-        onOpen={(n) => go("flows", n)}
-        onTemplates={() => setGallery(true)}
-        onCreate={async (kind: Trigger["kind"], n) => {
-          try {
-            await create([blankFlow(n, BLANK_TRIGGERS[kind])])
-            return undefined
-          } catch (e) {
-            return (e as Error).message
-          }
-        }}
-        onRename={async (from, to) => {
-          try {
-            const source = from === name && current.current.doc ? current.current.doc : await readFlow(from)
-            return rename(source, from, to)
-          } catch (e) {
-            return (e as Error).message
-          }
-        }}
-        onDuplicate={async (n) => {
-          const source =
-            n === name && current.current.doc ? current.current.doc : await readFlow(n).catch(() => undefined)
-          if (!source) return
-          const used = commands()
-          for (const k of commandKeys(source.trigger)) used.add(k)
-          const copy = { ...source, name: uniqueName(`${n}-copy`, taken()), trigger: freeTrigger(source.trigger, used) }
-          await create([copy]).catch(fail)
-        }}
-        onDelete={async (n) => {
-          try {
-            await api.deleteFlow(n)
-          } catch (e) {
-            fail(e as Error)
-            return
-          }
-          forget(n)
-          const list = await refresh()
-          if (n === name) go("flows", list[0]?.name)
-        }}
-      />
+      <div className={listOpen || !(name && doc) ? "contents" : "hidden"}>
+        <Sidebar
+          entries={entries}
+          active={name}
+          dirty={dirty}
+          request={newRequest}
+          onOpen={(n) => go("flows", n)}
+          onTemplates={() => setGallery(true)}
+          onCreate={async (kind: Trigger["kind"], n) => {
+            try {
+              await create([blankFlow(n, BLANK_TRIGGERS[kind])])
+              return undefined
+            } catch (e) {
+              return (e as Error).message
+            }
+          }}
+          onRename={async (from, to) => {
+            try {
+              const source = from === name && current.current.doc ? current.current.doc : await readFlow(from)
+              return rename(source, from, to)
+            } catch (e) {
+              return (e as Error).message
+            }
+          }}
+          onDuplicate={async (n) => {
+            const source =
+              n === name && current.current.doc ? current.current.doc : await readFlow(n).catch(() => undefined)
+            if (!source) return
+            const used = commands()
+            for (const k of commandKeys(source.trigger)) used.add(k)
+            const copy = {
+              ...source,
+              name: uniqueName(`${n}-copy`, taken()),
+              trigger: freeTrigger(source.trigger, used),
+            }
+            await create([copy]).catch(fail)
+          }}
+          onDelete={async (n) => {
+            try {
+              await api.deleteFlow(n)
+            } catch (e) {
+              fail(e as Error)
+              return
+            }
+            forget(n)
+            const list = await refresh()
+            if (n === name) go("flows", list[0]?.name)
+          }}
+        />
+      </div>
       {name && doc ? (
         <Editor
           key={name}
@@ -259,6 +267,8 @@ export function Flows({ file }: { file?: string }) {
           onDirty={onDirty}
           others={entries}
           onRename={(d, to) => rename(d, name, to)}
+          list={listOpen}
+          onToggleList={toggleList}
         />
       ) : name && loaded?.error ? (
         <div className="grid flex-1 place-items-center p-8">
