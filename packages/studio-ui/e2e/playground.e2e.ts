@@ -312,16 +312,13 @@ const playground = async (page: Page) => {
   await setCode(page, "$nope[1] Hi")
   await page.waitForSelector('[data-problems="1"]', { timeout: 10000 })
   check("lint shows the unknown function", await page.locator(".cm-lintRange-error").first().isVisible())
-  let calls = 0
-  const count = (r: { url: () => string }) => {
-    if (ACTION.test(new URL(r.url()).pathname)) calls++
-  }
-  page.on("request", count)
-  await page.getByLabel("Message").fill("!boom")
-  await page.getByLabel("Message").press("Enter")
-  await page.getByText("Fix the errors in the editor first").last().waitFor()
-  page.off("request", count)
-  check("compile errors block the reload and explain why", calls === 0)
+  const pong = await say(page, "!ping")
+  await page.getByText("The code in the editor has problems").last().waitFor()
+  check("compile errors in the editor still run the project's commands", pong.at(-1)?.content === "Pong! 42", pong)
+  check(
+    "the status says the editor code is not loaded",
+    await page.locator('[data-status="Editor code not loaded"]').isVisible(),
+  )
   await shot(page, "errors")
 
   await setTrigger(page, "", "who")

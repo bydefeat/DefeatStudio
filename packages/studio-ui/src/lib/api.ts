@@ -46,7 +46,7 @@ export interface CheckError {
 export type ServerFlowError = FlowError & { span?: { start: number; end: number } }
 export type CompiledFlow = Omit<FlowResult, "errors"> & { errors: ServerFlowError[]; checked: boolean }
 export type SavedFlow = CompiledFlow & { saved: string[]; removed: string[] }
-export type SimStart = { world: World; commands: number; warnings: string[] }
+export type SimStart = { world: World; commands: number; warnings: string[]; editorErrors: number }
 export type SimReplies = { replies: Reply[] }
 export type LogLine = { stream: "stdout" | "stderr"; line: string }
 

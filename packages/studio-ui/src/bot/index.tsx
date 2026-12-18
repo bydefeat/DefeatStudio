@@ -253,8 +253,8 @@ export function Bot() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-b bg-panel px-5 py-4">
-        <div className="flex items-center gap-3">
-          <span className="relative grid size-3 place-items-center">
+        <div className="flex w-60 min-w-0 items-center gap-3">
+          <span className="relative grid size-3 shrink-0 place-items-center">
             {state.running && (
               <span className="absolute inset-0 animate-ping rounded-full bg-ok/50 motion-reduce:hidden" />
             )}
@@ -264,11 +264,11 @@ export function Bot() {
               }`}
             />
           </span>
-          <div className="grid">
-            <span className="text-[15px] font-semibold tracking-tight">{project?.name ?? "Bot"}</span>
+          <div className="grid min-w-0 grid-cols-1">
+            <span className="truncate text-[15px] font-semibold tracking-tight">{project?.name ?? "Bot"}</span>
             <span
               data-bot-status={state.running ? "running" : "stopped"}
-              className={`text-xs tabular-nums ${state.code ? "text-danger" : "text-muted-foreground"}`}
+              className={`truncate text-xs tabular-nums ${state.code ? "text-danger" : "text-muted-foreground"}`}
             >
               {status}
             </span>

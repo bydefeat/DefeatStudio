@@ -12,7 +12,17 @@ import {
   Upload,
   X,
 } from "lucide-react"
-import { createContext, type ReactNode, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import {
   Act,
   channelName,
@@ -81,6 +91,25 @@ const stand = (url: string) => {
   return id && fake(id) ? `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(id) >> 22n) % 6n)}.png` : url
 }
 
+const BROKEN = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 24 24"><rect width="24" height="24" fill="#80848e" fill-opacity=".24"/><g transform="translate(6 6) scale(.5)" fill="none" stroke="#80848e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20M10.41 10.41a2 2 0 1 1-2.83-2.83M13.5 13.5 6 21M18 12l3 3M3.59 3.59A2 2 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59M21 15V5a2 2 0 0 0-2-2H9"/></g></svg>`,
+)}`
+
+function Picture({ src, onError, ...props }: ComponentProps<"img">) {
+  const [failed, setFailed] = useState<string>()
+  return (
+    <img
+      {...props}
+      alt={props.alt ?? ""}
+      src={failed === src ? BROKEN : src}
+      onError={(e) => {
+        setFailed(src)
+        onError?.(e)
+      }}
+    />
+  )
+}
+
 function Img({
   media,
   spoiler,
@@ -99,7 +128,7 @@ function Img({
   const name = media.url.startsWith("attachment://") ? media.url.slice(13) : undefined
   const file = name ? files.find((f) => f.name === name) : undefined
   const img = (
-    <img
+    <Picture
       src={asset(file?.url ?? stand(media.url))}
       alt={name ?? ""}
       width={media.width ?? file?.width}
@@ -578,7 +607,7 @@ function TextInput({ c, field }: { c: DiscordComponent; field?: Field }) {
         required={required}
         aria-describedby={field?.describedBy}
         onChange={(e) => form.set(id, e.target.value)}
-        className={`w-full rounded-lg border border-(--dc-select) bg-(--dc-select) px-3 text-(--dc-header) outline-none placeholder:text-(--dc-muted) focus:border-[#5865f2] ${c.style === 2 ? "min-h-20 resize-y py-2" : "h-10"}`}
+        className={`w-full rounded-lg border border-(--dc-select) bg-(--dc-select) px-3 text-(--dc-header) outline-none placeholder:text-(--dc-muted) focus:border-[#5865f2] ${c.style === 2 ? "field-sizing-content min-h-20 max-h-60 resize-none py-2" : "h-10"}`}
       />
     </div>
   )
@@ -948,7 +977,7 @@ function WebhookAvatar({ url }: { url: string | null }) {
   const { asset } = usePreview()
   const [broken, setBroken] = useState(!url || fake(url))
   return (
-    <img
+    <Picture
       src={broken || !url ? USER_AVATAR : asset(url)}
       alt=""
       onError={() => setBroken(true)}
@@ -1064,7 +1093,7 @@ function Modal({ modal }: { modal: ModalData }) {
 function Action({ author, children }: { author: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-1 pr-4 pl-[72px] text-sm text-(--dc-muted)">
-      <img src={USER_AVATAR} alt="" className="mr-0.5 size-4 rounded-full" />
+      <Picture src={USER_AVATAR} alt="" className="mr-0.5 size-4 rounded-full" />
       <span className="font-medium text-(--dc-header)">{author}</span>
       {children}
     </div>
@@ -1113,7 +1142,7 @@ export function Messages({ replies, input, className = "", ...handlers }: Messag
           (first.modal || first.activity) && <Action author={author}>{used}</Action>
         ) : first.choices || input === undefined ? null : (
           <div className="relative min-h-11 pr-4 pl-[72px]">
-            <img src={USER_AVATAR} alt="" className="absolute top-0.5 left-4 size-10 rounded-full" />
+            <Picture src={USER_AVATAR} alt="" className="absolute top-0.5 left-4 size-10 rounded-full" />
             <Header name={author} time={labels.today} />
             <Markdown text={input} />
           </div>
@@ -1134,7 +1163,7 @@ export function Messages({ replies, input, className = "", ...handlers }: Messag
             <div key={i} className="relative min-h-11 pr-4 pl-[72px]">
               {spine && (
                 <div className="relative mb-1 flex h-[1.375rem] items-center gap-1 text-sm text-(--dc-muted) before:absolute before:top-[0.6875rem] before:right-full before:mr-1 before:h-3.5 before:w-[33px] before:rounded-tl-md before:border-t-2 before:border-l-2 before:border-(--dc-quote)">
-                  <img src={USER_AVATAR} alt="" className="mr-0.5 size-4 rounded-full" />
+                  <Picture src={USER_AVATAR} alt="" className="mr-0.5 size-4 rounded-full" />
                   <span className="font-medium text-(--dc-header)">{author}</span>
                   {used}
                 </div>

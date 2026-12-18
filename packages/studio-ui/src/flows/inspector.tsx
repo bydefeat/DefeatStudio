@@ -14,7 +14,7 @@ import { CodeEditor } from "../components/code-editor"
 import { Button, cx, IconButton, Input, Segmented, Select, Switch } from "../components/ui"
 import { MessageEditor } from "../designer/editor"
 import { CodeField, Label, TextVar, type Var, VarsContext, variables } from "./fields"
-import { dropPort, isInteraction, shiftPorts, TRIGGER_KINDS, updateNode } from "./graph"
+import { dropPort, fieldCount, isInteraction, shiftPorts, TRIGGER_KINDS, updateNode } from "./graph"
 import { NODE_META, nodeIcon, packageLabel, TRIGGER_ICONS } from "./meta"
 import { createNode } from "./palette"
 import { BLANK_TRIGGERS } from "./templates"
@@ -636,7 +636,7 @@ function MessageForm({
             <>
               <span className="font-medium">{doc.modal.title || "Untitled"}</span>
               <span className="text-muted-foreground">
-                {doc.modal.components.length} field(s), custom ID {doc.modal.custom_id}
+                {fieldCount(doc.modal.components.length)}, custom ID {doc.modal.custom_id}
               </span>
             </>
           ) : (
@@ -660,19 +660,21 @@ function MessageForm({
       </Section>
       {doc.kind === "message" && (
         <Section title="Send">
-          <Segmented
-            label="Where to send"
-            value={send}
-            options={[
-              {
-                value: "interaction",
-                label: "Reply to interaction",
-                title: interaction ? undefined : "Needs an interaction trigger",
-              },
-              { value: "channel", label: "Send to a channel" },
-            ]}
-            onChange={(s) => onData({ ...node.data, send: s })}
-          />
+          {(interaction || send === "interaction") && (
+            <Segmented
+              label="Where to send"
+              value={send}
+              options={[
+                {
+                  value: "interaction",
+                  label: "Reply to interaction",
+                  title: interaction ? undefined : "Needs an interaction trigger",
+                },
+                { value: "channel", label: "Send to a channel" },
+              ]}
+              onChange={(s) => onData({ ...node.data, send: s })}
+            />
+          )}
           {send === "channel" && (
             <Item label="Channel" help="Leave empty to send where the flow was triggered.">
               <TextVar

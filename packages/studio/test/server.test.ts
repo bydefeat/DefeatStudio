@@ -4,8 +4,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -186,6 +188,33 @@ describe("security", () => {
       expect(existsSync(join(outside, "made"))).toBe(false)
     } finally {
       rmSync(join(root, "flows", "dangling"))
+    }
+  })
+
+  test("saving replaces the file in one step and leaves no temp file", async () => {
+    const write = await authed("/api/file", {
+      method: "PUT",
+      body: { path: "messages/atomic.json", content: '{"a":1}' },
+    })
+    expect(write.status).toBe(200)
+    expect(readFileSync(join(root, "messages", "atomic.json"), "utf8")).toBe('{"a":1}')
+    expect(readdirSync(join(root, ".defeat", "tmp"))).toEqual([])
+  })
+
+  test("a .defeat junction cannot carry temp files outside the project", async () => {
+    const saved = join(outside, "saved-defeat")
+    if (existsSync(join(root, ".defeat"))) renameSync(join(root, ".defeat"), saved)
+    symlinkSync(join(outside, "tmp-made"), join(root, ".defeat"), "junction")
+    try {
+      const write = await authed("/api/file", {
+        method: "PUT",
+        body: { path: "messages/via-junction.json", content: "x" },
+      })
+      expect(write.status).toBe(403)
+      expect(existsSync(join(outside, "tmp-made"))).toBe(false)
+    } finally {
+      rmSync(join(root, ".defeat"))
+      if (existsSync(saved)) renameSync(saved, join(root, ".defeat"))
     }
   })
 
@@ -543,10 +572,27 @@ describe.skipIf(!worker)("simulator through the server", () => {
     expect(fileOf("roll")).toEqual(new Set(["flows/roll.flow.json"]))
     expect(fileOf("open")).toEqual(new Set(["flows/form.flow.json"]))
     expect(fileOf("greet")).toEqual(new Set(["flows/greet.flow.json"]))
-    const failed = await api("/api/sim/start", { method: "POST", body: { code: "$nope" } })
-    expect(failed.status).toBe(500)
-    expect(failed.json.error).toContain("<playground>")
-    expect((await api("/api/sim/say", { method: "POST", body: { text: "!ping" } })).status).toBe(409)
+    for (const code of ["$nope", "$title[oops"]) {
+      const broken = await api("/api/sim/start", { method: "POST", body: { code } })
+      expect(broken.status).toBe(200)
+      expect(broken.json.editorErrors).toBeGreaterThan(0)
+      expect(broken.json.warnings).toEqual([])
+      expect(await say("!ping")).toEqual({ content: "Pong!" })
+      expect((await api("/api/sim/slash", { method: "POST", body: { input: "/greet" } })).json.replies.at(-1)).toEqual({
+        content: "Hi alice",
+      })
+    }
+    writeFileSync(join(root, "commands", "broken.ds"), "$title[oops")
+    try {
+      const started = await api("/api/sim/start", { method: "POST", body: { code: "Fine" } })
+      expect(started.status).toBe(200)
+      expect(started.json.editorErrors).toBe(0)
+      expect(started.json.warnings).toHaveLength(1)
+      expect(started.json.warnings[0]).toStartWith("commands/broken.ds: ")
+      expect(await say("!test")).toEqual({ content: "Fine" })
+    } finally {
+      rmSync(join(root, "commands", "broken.ds"), { force: true })
+    }
     expect((await api("/api/sim/start", { method: "POST", body: {} })).status).toBe(200)
     expect(await say("!ping")).toEqual({ content: "Pong!" })
     expect((await api("/api/sim/stop", { method: "POST" })).status).toBe(200)

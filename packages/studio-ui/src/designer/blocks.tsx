@@ -5,6 +5,8 @@ import {
   AtSign,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ChevronUp,
   CircleDot,
   Columns2,
@@ -117,7 +119,7 @@ export function Block({
     {
       key: "toggle",
       label: open ? `Collapse ${title}` : `Expand ${title}`,
-      icon: open ? ChevronRight : ChevronDown,
+      icon: open ? ChevronsDownUp : ChevronsUpDown,
       disabled: !children,
       onSelect: () => setOpen(!open),
     },
@@ -267,7 +269,7 @@ export function Block({
         </p>
       ))}
       {open && children && (
-        <div id={body} className="ml-[18px] grid gap-3 border-l py-2 pr-1 pb-3 pl-4">
+        <div id={body} className="ml-[18px] grid grid-cols-1 gap-3 border-l py-2 pr-1 pb-3 pl-4">
           {children}
         </div>
       )}
@@ -373,13 +375,13 @@ export function List<T>({
     latest.current.onChange(next(now))
   }
   return (
-    <div className="grid gap-0.5" data-path={path}>
+    <div className="grid grid-cols-1 gap-0.5" data-path={path}>
       {errors.map((e) => (
         <p key={e} className="text-[11.5px] text-danger">
           {e}
         </p>
       ))}
-      <ul className="grid gap-0.5">
+      <ul className="grid grid-cols-1 gap-0.5">
         {items.map((item, i) => {
           const key = keys.current[i] as number
           const index = () => keys.current.indexOf(key)
@@ -469,7 +471,7 @@ const Grid = ({ children }: { children: ReactNode }) => (
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-2">
+    <section className="grid grid-cols-1 gap-2">
       <h4 className="flex items-center gap-2 text-[11.5px] font-medium text-muted-foreground after:h-px after:flex-1 after:bg-border">
         {title}
       </h4>
@@ -1011,7 +1013,7 @@ function SectionEditor({ c, set, path }: { c: Component; set: (c: Component) => 
         />
       </Group>
       <Group title="Accessory">
-        <div data-path={`${path}.accessory`} className="grid gap-2.5">
+        <div data-path={`${path}.accessory`} className="grid grid-cols-1 gap-2.5">
           <Segmented
             label="Accessory kind"
             value={acc?.type === 2 ? "button" : "thumbnail"}
@@ -1230,7 +1232,7 @@ function LabelEditor({ c, set, path }: { c: Component; set: (c: Component) => vo
           />
         </Field>
       </Grid>
-      <div data-path={`${path}.component`} className="grid gap-3">
+      <div data-path={`${path}.component`} className="grid grid-cols-1 gap-3">
         {useErrors(`${path}.component`).map((e) => (
           <p key={e} className="text-[11.5px] text-danger">
             {e}

@@ -299,6 +299,48 @@ const fileFor = (flow: FlowDoc, code: string): FlowFile | undefined => {
 
 export const flowFiles = (name: string) => [`commands/flows/${name}.js`, `slash/flows/${name}.js`]
 
+const commandBase = (t: Trigger) => (t.kind === "context" ? `context:${t.target}` : t.kind)
+
+export function commandKeys(t: Trigger | undefined): string[] {
+  if (!t) return []
+  const key = (name: string | undefined) => (name?.trim() ? [`${commandBase(t)}:${name.trim().toLowerCase()}`] : [])
+  switch (t.kind) {
+    case "prefix":
+      return [...new Set([t.name, ...(t.aliases ?? [])].flatMap(key))]
+    case "slash":
+    case "context":
+      return key(t.name)
+    case "component":
+      return t.customId?.trim() ? [`component:${t.customId.trim()}`] : []
+    default:
+      return []
+  }
+}
+
+export function triggerClashes(flows: { name: string; trigger?: Trigger }[]): Map<string, string[]> {
+  const owners = new Map<string, string[]>()
+  for (const f of flows) for (const k of commandKeys(f.trigger)) owners.set(k, [...(owners.get(k) ?? []), f.name])
+  const out = new Map<string, string[]>()
+  for (const names of owners.values())
+    if (names.length > 1)
+      for (const n of names) out.set(n, [...new Set([...(out.get(n) ?? []), ...names.filter((o) => o !== n)])])
+  return out
+}
+
+export function freeTrigger(t: Trigger, used: Set<string>): Trigger {
+  let out = t
+  if (t.kind === "prefix" || t.kind === "slash" || t.kind === "context") {
+    const taken = (name: string) => used.has(`${commandBase(t)}:${name.trim().toLowerCase()}`)
+    let name = t.name
+    for (let i = 2; taken(name); i++) name = `${t.name}-${i}`
+    out = { ...t, name }
+    if (out.kind === "prefix" && out.aliases)
+      out = { ...out, aliases: out.aliases.filter((a) => !taken(a) && a.toLowerCase() !== name.toLowerCase()) }
+  }
+  for (const k of commandKeys(out)) used.add(k)
+  return out
+}
+
 export function compileFlow(flow: FlowDoc): FlowResult {
   const errors = checkFlow(flow)
   const w = new Writer(flow)

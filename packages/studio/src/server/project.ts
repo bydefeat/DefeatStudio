@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto"
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import { compileFlow, flowFiles, nodeAt } from "../core/flow"
@@ -89,7 +90,10 @@ export class Project {
     if (parts.includes("..")) throw new HttpError(400, "Paths cannot contain ..")
     const clean = parts.filter((p) => p && p !== ".")
     if (!DIRS.includes(clean[0] ?? "")) throw new HttpError(403, `Only ${DIRS.join(", ")} can be accessed`)
-    const full = join(this.root, ...clean)
+    return this.guard(join(this.root, ...clean))
+  }
+
+  private guard(full: string) {
     let probe = full
     while (!exists(probe)) probe = dirname(probe)
     const target = real(probe)
@@ -137,7 +141,16 @@ export class Project {
     const full = this.resolve(rel)
     await mkdir(dirname(full), { recursive: true })
     this.resolve(rel)
-    await writeFile(full, content)
+    const tmp = this.guard(join(this.root, ".defeat", "tmp", randomUUID()))
+    await mkdir(dirname(tmp), { recursive: true })
+    this.guard(tmp)
+    await writeFile(tmp, content)
+    try {
+      await rename(tmp, full)
+    } catch {
+      await writeFile(full, content)
+      await rm(tmp, { force: true })
+    }
     return this.rel(full)
   }
 

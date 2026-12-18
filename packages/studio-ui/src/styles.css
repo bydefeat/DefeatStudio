@@ -32,9 +32,9 @@
   --accent: oklch(0.94 0 0);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --brand: oklch(0.585 0.204 277);
+  --brand: oklch(0.54 0.215 277);
   --danger: oklch(0.577 0.245 27.3);
-  --ok: oklch(0.62 0.17 150);
+  --ok: oklch(0.53 0.15 150);
 }
 
 .dark {
@@ -50,6 +50,22 @@
   --brand: oklch(0.67 0.17 277);
   --danger: oklch(0.7 0.19 22);
   --ok: oklch(0.72 0.17 150);
+  --brand-fill: oklch(0.57 0.2 277);
+  --danger-fill: oklch(0.58 0.21 25);
+}
+
+@layer utilities {
+  .dark .bg-brand {
+    background-color: var(--brand-fill);
+  }
+
+  .dark .bg-brand.border-brand {
+    border-color: var(--brand-fill);
+  }
+
+  .dark .bg-danger {
+    background-color: var(--danger-fill);
+  }
 }
 
 html,

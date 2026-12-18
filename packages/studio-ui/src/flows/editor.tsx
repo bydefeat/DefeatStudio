@@ -1,4 +1,4 @@
-import type { CatalogFunction, FlowDoc, FlowNode } from "@bydefeat/defeat.studio/core"
+import { type CatalogFunction, type FlowDoc, type FlowNode, triggerClashes } from "@bydefeat/defeat.studio/core"
 import { ReactFlowProvider, useReactFlow, type XYPosition } from "@xyflow/react"
 import {
   CircleAlert,
@@ -30,7 +30,7 @@ import { useProject } from "../lib/project"
 import { go } from "../lib/route"
 import { load as loadKey, save as saveKey } from "../lib/storage"
 import { useServer } from "../lib/ws"
-import { type Anchor, Canvas, type CanvasTarget } from "./canvas"
+import { type Anchor, Canvas, type CanvasTarget, FIT } from "./canvas"
 import { CodePanel } from "./code-panel"
 import { focusOnMount } from "./fields"
 import {
@@ -50,6 +50,7 @@ import { type History, initial, reducer } from "./history"
 import { Inspector } from "./inspector"
 import { layout } from "./layout"
 import { createNode, NodePicker, type Pick } from "./palette"
+import type { Entry } from "./sidebar"
 
 let clipboard: Clip | undefined
 
@@ -65,6 +66,7 @@ export interface EditorProps {
   current: { doc?: FlowDoc }
   cache: Map<string, History>
   onDirty: (name: string, dirty: boolean) => void
+  others?: Entry[]
 }
 
 const resume = (cached: History | undefined, loaded: FlowDoc): History =>
@@ -103,46 +105,69 @@ function Status({ result, pending, error }: { result?: CompiledFlow; pending: bo
   if (error)
     return (
       <span className="flex items-center gap-1.5 text-danger">
-        <CircleAlert className="size-3.5" />
-        {error}
+        <CircleAlert className="size-3.5 shrink-0" />
+        <span className="max-w-56 truncate @max-[620px]:sr-only">{error}</span>
       </span>
     )
   if (pending || !result)
     return (
       <span className="flex items-center gap-1.5 text-muted-foreground">
         <LoaderCircle className="size-3.5 animate-spin" />
-        Checking
+        <span className="@max-[620px]:sr-only">Checking</span>
       </span>
     )
   if (result.errors.length)
     return (
       <span className="flex items-center gap-1.5 text-danger">
         <CircleAlert className="size-3.5" />
-        {result.errors.length} problem{result.errors.length === 1 ? "" : "s"}
+        <span className="tabular-nums">
+          {result.errors.length}
+          <span className="@max-[620px]:sr-only"> problem{result.errors.length === 1 ? "" : "s"}</span>
+        </span>
       </span>
     )
   return (
     <span className="flex items-center gap-1.5 text-ok">
       <CircleCheck className="size-3.5" />
-      {result.checked ? "Compiles" : "Graph is valid"}
+      <span className="@max-[620px]:sr-only">{result.checked ? "Compiles" : "Graph is valid"}</span>
     </span>
   )
 }
 
-function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: EditorProps) {
+function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty, others }: EditorProps) {
   const [state, dispatch] = useReducer(reducer, cache.get(name), (cached) => resume(cached, loaded))
   const { doc } = state
   current.doc = doc
   const flow = useReactFlow()
   const { catalog, installed, fn } = useFunctions()
   const [selected, setSelected] = useState<string[]>([])
-  const [result, setResult] = useState<CompiledFlow>()
+  const [compiled, setResult] = useState<CompiledFlow>()
   const [pending, setPending] = useState(true)
   const [compileError, setCompileError] = useState<string>()
   const [hot, setHot] = useState<string>()
   const [palette, setPalette] = useState(() => loadKey("flows.palette") === "1")
   const [showCode, setShowCode] = useState(() => loadKey("flows.code") === "1")
   const [anchor, setAnchor] = useState<Anchor | null>(null)
+  const opener = useRef<Element | null>(null)
+  const openPicker = useCallback((a: Anchor) => {
+    opener.current = document.activeElement
+    setAnchor(a)
+  }, [])
+  const closePicker = useCallback(() => {
+    setAnchor(null)
+    const el = opener.current
+    opener.current = null
+    if (el instanceof HTMLElement && el.isConnected) el.focus({ preventScroll: true })
+  }, [])
+  const picking = anchor !== null
+  useEffect(() => {
+    if (!picking) return
+    const outside = (e: PointerEvent) => {
+      if (!(e.target instanceof Element && e.target.closest("[data-flow-palette]"))) closePicker()
+    }
+    addEventListener("pointerdown", outside, true)
+    return () => removeEventListener("pointerdown", outside, true)
+  }, [picking, closePicker])
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<{ tone: "ok" | "warn" | "error"; text: ReactNode }>()
   const [conflict, setConflict] = useState<FlowDoc | "deleted" | undefined>(() => {
@@ -184,6 +209,24 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
     }, 220)
     return () => clearTimeout(timer)
   }, [shape])
+
+  const triggerId = doc.nodes.find((n) => n.type === "trigger")?.id
+  const clash = useMemo(() => {
+    const list = triggerClashes([...(others ?? []).filter((e) => e.name !== name), { name, trigger: doc.trigger }]).get(
+      name,
+    )
+    if (!list) return undefined
+    return list.length === 1
+      ? `Flow ${list[0]} has the same trigger, so both flows run`
+      : `Flows ${list.join(", ")} have the same trigger, so all of them run`
+  }, [others, name, doc.trigger])
+  const result = useMemo(
+    () =>
+      compiled && clash
+        ? { ...compiled, errors: [...compiled.errors, { ...(triggerId ? { nodeId: triggerId } : {}), message: clash }] }
+        : compiled,
+    [compiled, clash, triggerId],
+  )
 
   const lastErrors = useRef(new Map<string, string[]>())
   const errors = useMemo(() => {
@@ -319,7 +362,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
     const node = createNode(pick, id, snap(position ?? { x: 0, y: 0 }))
     change((doc) => insertAt(doc, from && doc.nodes.some((n) => n.id === from.id) ? from : undefined, node))
     setSelected([id])
-    setAnchor(null)
+    closePicker()
   }
 
   const clipOf = (list: string[]): Clip | undefined => {
@@ -369,7 +412,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
     const heights: Record<string, number> = {}
     for (const n of flow.getNodes()) if (n.measured?.height) heights[n.id] = n.measured.height
     change((doc) => layout(doc, heights))
-    requestAnimationFrame(() => flow.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }))
+    requestAnimationFrame(() => flow.fitView({ ...FIT, duration: 300 }))
   }
 
   const remove = (ids: string[]) => {
@@ -379,7 +422,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
 
   const focusNode = (id: string) => {
     setSelected([id])
-    flow.fitView({ nodes: [{ id }], maxZoom: 1, duration: 300, padding: 0.6 })
+    flow.fitView({ nodes: [{ id }], maxZoom: 1, duration: 300, padding: "30%" })
   }
 
   const contextMenu = (e: { preventDefault: () => void; clientX: number; clientY: number }, target: CanvasTarget) => {
@@ -448,7 +491,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
     }
     openContextMenu(
       [
-        { key: "add", label: "Add a node here", icon: Plus, hint: "/", onSelect: () => setAnchor({ at, screen }) },
+        { key: "add", label: "Add a node here", icon: Plus, hint: "/", onSelect: () => openPicker({ at, screen }) },
         { key: "paste", label: "Paste", icon: ClipboardPaste, hint: "Ctrl+V", onSelect: () => pasteClip(at) },
         { type: "separator" },
         {
@@ -463,7 +506,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
           key: "fit",
           label: "Fit view",
           icon: Maximize,
-          onSelect: () => flow.fitView({ padding: 0.2, maxZoom: 1, duration: 300 }),
+          onSelect: () => flow.fitView({ ...FIT, duration: 300 }),
         },
       ],
       screen,
@@ -477,8 +520,8 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
     go("playground")
   }
 
-  const keys = useRef({ save, copy, pasteClip, add, center, duplicate })
-  keys.current = { save, copy, pasteClip, add, center, duplicate }
+  const keys = useRef({ save, copy, pasteClip, add, center, duplicate, picking })
+  keys.current = { save, copy, pasteClip, add, center, duplicate, picking }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (document.querySelector('[data-flow-dialog], [aria-modal="true"]')) return
@@ -499,10 +542,10 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
       else if (mod && k === "a") setSelected(live.current.doc.nodes.map((n) => n.id))
       else if (!mod && e.key === "/") {
         const c = keys.current.center()
-        setAnchor({ at: c.at, screen: c.screen })
+        openPicker({ at: c.at, screen: c.screen })
       } else if (e.key === "Escape") {
-        setAnchor(null)
-        setSelected([])
+        if (keys.current.picking) closePicker()
+        else setSelected([])
       } else return
       e.preventDefault()
     }
@@ -516,7 +559,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
       removeEventListener("keydown", key)
       removeEventListener("paste", pasted)
     }
-  }, [])
+  }, [openPicker, closePicker])
 
   const trigger = doc.nodes.find((n) => n.type === "trigger")
   const path =
@@ -525,20 +568,28 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-3 border-b bg-panel px-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-[13.5px] font-semibold">{name}</h1>
-          <span className="truncate text-[12px] text-muted-foreground" data-tip={triggerLabel(doc.trigger)}>
+      <div className="@container flex h-11 shrink-0 items-center gap-3 border-b bg-panel px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1 className="max-w-[75%] shrink-0 truncate text-[13.5px] font-semibold" data-tip={name}>
+            {name}
+          </h1>
+          <span
+            className="min-w-0 shrink-[4] truncate text-[12px] text-muted-foreground"
+            data-tip={triggerLabel(doc.trigger)}
+          >
             {triggerSummary(doc.trigger)}
           </span>
           {dirty && (
-            <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground" data-tip="Unsaved changes">
+            <span
+              className="flex shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground"
+              data-tip="Unsaved changes"
+            >
               <span className="size-1.5 rounded-full bg-brand" />
-              Unsaved
+              <span className="@max-[760px]:sr-only">Unsaved</span>
             </span>
           )}
         </div>
-        <div className="text-[12px]">
+        <div className="shrink-0 text-[12px]">
           <button
             data-flow-status
             type="button"
@@ -551,7 +602,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
             <Status result={result} pending={pending} error={compileError} />
           </button>
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <IconButton
             icon={Undo2}
             label="Undo"
@@ -569,11 +620,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
           <div className="mx-1 h-4 w-px bg-border" />
           <IconButton icon={Plus} label="Nodes" active={palette} onClick={() => setPalette(!palette)} />
           <IconButton icon={Network} label="Tidy up layout" onClick={arrange} />
-          <IconButton
-            icon={Maximize}
-            label="Fit view"
-            onClick={() => flow.fitView({ padding: 0.2, maxZoom: 1, duration: 300 })}
-          />
+          <IconButton icon={Maximize} label="Fit view" onClick={() => flow.fitView({ ...FIT, duration: 300 })} />
           <IconButton icon={Code} label="Generated code" active={showCode} onClick={() => setShowCode(!showCode)} />
           <div className="mx-1 h-4 w-px bg-border" />
           <Button
@@ -582,12 +629,18 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
             disabled={saving}
             tip="Save"
             shortcut="Ctrl+S"
-            className={cx(saving && "[&_svg]:animate-spin")}
+            className={cx("@max-[760px]:px-2", saving && "[&_svg]:animate-spin")}
           >
-            Save
+            <span className="@max-[760px]:sr-only">Save</span>
           </Button>
-          <Button icon={Play} variant="brand" onClick={run} tip="Save, then open the Playground">
-            Run in Playground
+          <Button
+            icon={Play}
+            variant="brand"
+            onClick={run}
+            tip="Save, then open the Playground"
+            className="@max-[760px]:px-2"
+          >
+            <span className="@max-[760px]:sr-only">Run in Playground</span>
           </Button>
         </div>
       </div>
@@ -601,7 +654,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
               selected={visibleSelection}
               onSelect={setSelected}
               onChange={change}
-              onOpenPalette={setAnchor}
+              onOpenPalette={openPicker}
               onContextMenu={contextMenu}
               onDropNode={(payload, at) => {
                 const pick = JSON.parse(payload) as Pick
@@ -667,7 +720,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
                   type="button"
                   aria-label="Close"
                   className="absolute inset-0 cursor-default bg-background/30"
-                  onClick={() => setAnchor(null)}
+                  onClick={closePicker}
                 />
                 <div className="absolute top-[12%] left-1/2 flex h-[min(480px,70%)] w-[440px] max-w-[90%] -translate-x-1/2 flex-col overflow-hidden rounded-xl border bg-panel shadow-[0_24px_64px_-16px_rgb(0_0_0/0.35)]">
                   <NodePicker
@@ -675,6 +728,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
                     installed={installed}
                     focus
                     onPick={(p) => add(p, anchor)}
+                    onClose={closePicker}
                     className="min-h-0 flex-1"
                   />
                 </div>
@@ -684,7 +738,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
           {showCode && (
             <div className="h-[260px] shrink-0 border-t">
               <CodePanel
-                result={result}
+                result={compiled}
                 selected={visibleSelection.length === 1 ? visibleSelection[0] : undefined}
                 onHover={setHot}
                 onPick={(id) => setSelected([id])}

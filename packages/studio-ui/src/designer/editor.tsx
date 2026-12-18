@@ -33,11 +33,11 @@ import {
   useRef,
   useState,
 } from "react"
-import { cx, hasLayers, IconButton, isEditable, Popover, Segmented, SplitPane, Switch } from "../components/ui"
+import { confirm, cx, hasLayers, IconButton, isEditable, Popover, Segmented, SplitPane, Switch } from "../components/ui"
 import { AddMenu, Block, ComponentList, EmbedEditor, embedSummary, List, MODAL_INPUTS, reveal, V2_TOP } from "./blocks"
 import { IdContext, IssueStore, IssuesContext, TextField } from "./fields"
 import { createHistory, type DocHistory, record, step } from "./history"
-import { create, EPHEMERAL, hexColor, label, nextId, put, SILENT, toClassic, toV2 } from "./model"
+import { create, EPHEMERAL, hexColor, label, lostInV2, nextId, put, SILENT, toClassic, toV2 } from "./model"
 import { PreviewPane, type VarsUpdate } from "./preview"
 
 const LEAF: Record<string, string> = {
@@ -112,7 +112,7 @@ function Section({
   path?: string
 }) {
   return (
-    <section className="grid gap-2 border-b px-4 pt-3 pb-4 last:border-b-0" data-path={path}>
+    <section className="grid grid-cols-1 gap-2 border-b px-4 pt-3 pb-4 last:border-b-0" data-path={path}>
       <header className="flex h-7 items-center gap-2">
         <h3 className="text-[12.5px] font-semibold">{title}</h3>
         {meta && <span className="text-[11.5px] text-muted-foreground tabular-nums">{meta}</span>}
@@ -478,7 +478,19 @@ export function MessageEditor({
                     { value: "v2", label: "Components V2", title: "Containers, sections and text displays" },
                   ]}
                   onChange={(v) => {
-                    if ((v === "v2") !== v2) setMessage(v === "v2" ? toV2(doc.message) : toClassic(doc.message))
+                    if ((v === "v2") === v2) return
+                    if (v !== "v2") return setMessage(toClassic(doc.message))
+                    const lost = lostInV2(doc.message)
+                    if (!lost.length) return setMessage(toV2(doc.message))
+                    confirm({
+                      title: "Switch to Components V2?",
+                      body: `Embeds become containers. Components V2 has no place for the ${new Intl.ListFormat("en").format(lost)}, so ${lost.length > 1 ? "they are" : "it is"} left out. Undo brings ${lost.length > 1 ? "them" : "it"} back.`,
+                      confirmLabel: "Switch",
+                    }).then((ok) => {
+                      const now = latest.current
+                      if (ok && now.kind === "message" && !isV2(now.message))
+                        change({ ...now, message: toV2(now.message) })
+                    })
                   }}
                 />
                 <div className="mx-1 h-4 w-px bg-border" />

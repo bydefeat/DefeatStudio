@@ -3,6 +3,7 @@ import { Braces, Search } from "lucide-react"
 import {
   createContext,
   type KeyboardEvent,
+  type ReactNode,
   use,
   useEffect,
   useId,
@@ -105,6 +106,22 @@ export function search(query: string) {
     .map(([, f]) => f)
 }
 
+function Described({ text }: { text: string }) {
+  const out: ReactNode[] = []
+  let at = 0
+  for (const m of text.matchAll(/`([^`]+)`/g)) {
+    out.push(
+      text.slice(at, m.index),
+      <span key={m.index} className="rounded-sm bg-foreground/[0.07] px-0.5 text-foreground/85">
+        {m[1]}
+      </span>,
+    )
+    at = m.index + m[0].length
+  }
+  out.push(text.slice(at))
+  return out
+}
+
 export function VariablePicker({ onPick, onClose }: { onPick: (text: string) => void; onClose: () => void }) {
   const [query, setQuery] = useState("")
   const [active, setActive] = useState(0)
@@ -161,7 +178,10 @@ export function VariablePicker({ onPick, onClose }: { onPick: (text: string) => 
             onMouseEnter={() => setActive(i)}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => pick(f)}
-            className={cx("grid w-full gap-0.5 rounded-md px-2 py-1.5 text-left", i === active && "bg-accent")}
+            className={cx(
+              "grid w-full grid-cols-1 gap-0.5 rounded-md px-2 py-1.5 text-left",
+              i === active && "bg-accent",
+            )}
           >
             <div className="flex items-baseline gap-2">
               <span className="font-medium text-brand">{f.name}</span>
@@ -171,7 +191,9 @@ export function VariablePicker({ onPick, onClose }: { onPick: (text: string) => 
                 </span>
               )}
             </div>
-            <span className="line-clamp-2 text-[11.5px] leading-4 text-muted-foreground">{f.description}</span>
+            <span className="line-clamp-2 text-[11.5px] leading-4 text-muted-foreground">
+              <Described text={f.description} />
+            </span>
           </button>
         ))}
         {!results.length && (

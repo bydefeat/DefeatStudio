@@ -1,6 +1,6 @@
 {
   "name": "@bydefeat/defeat.preview",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Discord-style message, embed, Components V2 and modal renderer for React.",
   "type": "module",
   "license": "LGPL-3.0-or-later",

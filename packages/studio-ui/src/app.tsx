@@ -79,11 +79,11 @@ function Header({ onPalette }: { onPalette: () => void }) {
   const dirty = useDirty()
   return (
     <header className="flex h-11 shrink-0 items-center gap-4 border-b bg-panel px-3">
-      <div className="flex items-center gap-2 text-[13.5px] font-semibold tracking-tight">
+      <div className="flex shrink-0 items-center gap-2 text-[13.5px] font-semibold tracking-tight whitespace-nowrap">
         <Mark />
         DefeatStudio
       </div>
-      <nav className="flex h-full items-stretch" aria-label="Studio">
+      <nav className="flex h-full shrink-0 items-stretch" aria-label="Studio">
         {TABS.map((t, i) => (
           <button
             key={t}
@@ -113,7 +113,7 @@ function Header({ onPalette }: { onPalette: () => void }) {
           <span className="mr-2 flex min-w-0 items-center gap-1.5 text-xs">
             <span className="truncate font-medium text-foreground/80">{project.name}</span>
             {project.defeatscript ? (
-              <span className="shrink-0 tabular-nums">DefeatScript {project.defeatscript}</span>
+              <span className="hidden shrink-0 tabular-nums lg:inline">DefeatScript {project.defeatscript}</span>
             ) : (
               <span
                 className="flex shrink-0 items-center gap-1 rounded-full bg-[oklch(0.75_0.15_75/0.15)] px-2 py-0.5 font-medium text-[oklch(0.5_0.12_65)] dark:text-[oklch(0.85_0.12_80)]"
@@ -128,11 +128,12 @@ function Header({ onPalette }: { onPalette: () => void }) {
         <button
           type="button"
           onClick={onPalette}
+          aria-label="Search"
           aria-keyshortcuts="Control+K Meta+K"
-          className="flex h-7 items-center gap-1.5 rounded-md border bg-background px-2 text-xs transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand/50"
+          className="flex h-7 shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 text-xs whitespace-nowrap transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-brand/50"
         >
           <Search className="size-3.5" />
-          <span>Search</span>
+          <span className="hidden lg:inline">Search</span>
           <Kbd className="ml-1 bg-panel leading-4">{MAC ? "⌘K" : "Ctrl K"}</Kbd>
         </button>
         <button

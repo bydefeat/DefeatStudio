@@ -1,5 +1,5 @@
 export * from "./catalog"
-export { checkFlow, compileFlow, flowFiles, nodeAt, ports } from "./flow"
+export { checkFlow, commandKeys, compileFlow, flowFiles, freeTrigger, nodeAt, ports, triggerClashes } from "./flow"
 export { LIMITS, validateMessage } from "./limits"
 export { escapeText, isV2, messageCode, messageContent, messageSetup, modalCode, modalLines } from "./message"
 export type * from "./types"

@@ -6,6 +6,7 @@ import {
   findFunction,
   type MessagePayload,
 } from "@bydefeat/defeat.studio/core"
+import { api, type FileInfo } from "../lib/api"
 
 export const EPHEMERAL = 64
 export const SILENT = 4096
@@ -151,6 +152,16 @@ export function toV2(m: MessagePayload): MessagePayload {
   return { flags: (m.flags ?? 0) | V2, components: out.length ? out : [text("Write something")] }
 }
 
+const LOST_IN_V2: [string, (e: Embed) => unknown][] = [
+  ["author icon", (e) => e.author?.icon_url],
+  ["author link", (e) => e.author?.url],
+  ["title link", (e) => e.url],
+  ["timestamp", (e) => e.timestamp],
+  ["footer icon", (e) => e.footer?.icon_url],
+]
+
+export const lostInV2 = (m: MessagePayload) => LOST_IN_V2.filter(([, has]) => m.embeds?.some(has)).map(([name]) => name)
+
 export function toClassic(m: MessagePayload): MessagePayload {
   const content: string[] = []
   const embeds: Embed[] = []
@@ -290,3 +301,23 @@ export const parseDoc = (content: string, path: string): DesignerDoc => {
 }
 
 export const stringify = (doc: DesignerDoc) => `${JSON.stringify(doc, null, 2)}\n`
+
+export type Entry = { path: string; kind?: "message" | "modal"; broken?: boolean }
+
+const entryCache = new Map<string, { mtime: number; entry: Entry }>()
+
+export const readEntry = async (f: FileInfo): Promise<Entry> => {
+  const cached = entryCache.get(f.path)
+  if (cached && cached.mtime === f.mtime) return cached.entry
+  let entry: Entry
+  try {
+    entry = { path: f.path, kind: parseDoc(await api.read(f.path), f.path).kind }
+  } catch {
+    entry = { path: f.path, broken: true }
+  }
+  entryCache.set(f.path, { mtime: f.mtime, entry })
+  return entry
+}
+
+export const byName = (a: { path: string }, b: { path: string }) =>
+  docName(a.path).localeCompare(docName(b.path), undefined, { numeric: true, sensitivity: "base" })

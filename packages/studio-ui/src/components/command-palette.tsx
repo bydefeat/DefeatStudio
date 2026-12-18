@@ -16,6 +16,7 @@ import {
   Workflow,
 } from "lucide-react"
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react"
+import { byName, docName, type Entry, readEntry } from "../designer/model"
 import { api } from "../lib/api"
 import { toggleBot, useBotState } from "../lib/bot"
 import { request } from "../lib/intent"
@@ -40,10 +41,9 @@ const TAB_COMMANDS: { tab: Tab; label: string; icon: LucideIcon }[] = [
   { tab: "bot", label: "Bot", icon: Bot },
 ]
 
-type Files = { messages: string[]; flows: string[] }
+type Files = { messages: Entry[]; flows: string[] }
 let cachedFiles: Files | null = null
 
-const stripMessage = (p: string) => p.replace(/^messages\//, "").replace(/\.message\.json$/, "")
 const stripFlow = (p: string) => p.replace(/^flows\//, "").replace(/\.flow\.json$/, "")
 
 export function CommandPalette({ open, onClose, onHelp }: { open: boolean; onClose: () => void; onHelp: () => void }) {
@@ -67,9 +67,11 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
     input.current?.focus()
     let live = true
     Promise.all([api.files("messages").catch(() => []), api.files("flows").catch(() => [])]).then(
-      ([messages, flows]) => {
+      async ([messages, flows]) => {
         cachedFiles = {
-          messages: messages.map((f) => f.path).filter((p) => /^messages\/.+\.message\.json$/.test(p)),
+          messages: (
+            await Promise.all(messages.filter((f) => /^messages\/.+\.message\.json$/.test(f.path)).map(readEntry))
+          ).sort(byName),
           flows: flows.map((f) => f.path).filter((p) => /^flows\/[\w-]+\.flow\.json$/.test(p)),
         }
         if (live) setFiles(cachedFiles)
@@ -90,14 +92,14 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
       shortcut: `Alt+${i + 1}`,
       run: () => go(t.tab),
     }))
-    for (const p of files?.messages ?? [])
+    for (const { path: p, kind } of files?.messages ?? [])
       out.push({
         id: `file:${p}`,
         group: "Messages",
-        label: stripMessage(p),
+        label: docName(p),
         hint: p,
         keywords: p,
-        icon: MessageSquare,
+        icon: kind === "modal" ? AppWindow : MessageSquare,
         run: () => go("designer", p),
       })
     for (const p of files?.flows ?? [])

@@ -12,7 +12,7 @@
     },
     "packages/preview": {
       "name": "@bydefeat/defeat.preview",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "dependencies": {
         "lucide-react": "^1.92.0",
       },
@@ -46,7 +46,7 @@
     },
     "packages/studio": {
       "name": "@bydefeat/defeat.studio",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "dependencies": {
         "@bydefeat/defeat.sim": "^1.1.0",
         "ws": "^8.18.3",

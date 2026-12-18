@@ -455,6 +455,10 @@ async function variables(page: Page) {
 async function v2(page: Page) {
   console.log("Components V2")
   await page.getByRole("radio", { name: "Components V2" }).click()
+  const ask = page.getByRole("dialog", { name: "Switch to Components V2?" })
+  await ask.waitFor()
+  check("switching to V2 names what is left out", /no place for the/.test((await ask.textContent()) ?? ""))
+  await ask.getByRole("button", { name: "Switch" }).click()
   await at(page, "components[0]").waitFor()
   const doc = async () => {
     await save(page)

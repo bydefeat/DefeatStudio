@@ -37,10 +37,20 @@ import { useServer } from "../lib/ws"
 import { MessageEditor } from "./editor"
 import { Gallery } from "./gallery"
 import { createHistory, type DocHistory } from "./history"
-import { docName, docPath, emptyDoc, parseDoc, stringify, usedVars, validName } from "./model"
+import {
+  byName,
+  docName,
+  docPath,
+  type Entry,
+  emptyDoc,
+  parseDoc,
+  readEntry,
+  stringify,
+  usedVars,
+  validName,
+} from "./model"
 import { useCopy } from "./preview"
 
-type Entry = { path: string; kind?: "message" | "modal"; broken?: boolean }
 type Draft = { doc: DesignerDoc; saved: string }
 
 const useStable = <A extends unknown[], R>(f: (...args: A) => R) => {
@@ -146,6 +156,12 @@ const Sidebar = memo(function Sidebar({
   setCreating: (kind: "message" | "modal" | null) => void
 }) {
   const [renaming, setRenaming] = useState<string | null>(null)
+  const nav = useRef<HTMLElement>(null)
+  const found = entries.some((e) => e.path === current)
+  useEffect(() => {
+    if (found && current)
+      nav.current?.querySelector(`[data-entry="${CSS.escape(current)}"]`)?.scrollIntoView({ block: "nearest" })
+  }, [current, found])
   const ask = (path: string) =>
     confirm({
       title: `Delete ${docName(path)}?`,
@@ -190,7 +206,12 @@ const Sidebar = memo(function Sidebar({
     ]
   })
   return (
-    <nav aria-label="Messages" className="flex w-60 shrink-0 flex-col border-r bg-panel" onContextMenu={listMenu}>
+    <nav
+      ref={nav}
+      aria-label="Messages"
+      className="flex w-60 shrink-0 flex-col border-r bg-panel"
+      onContextMenu={listMenu}
+    >
       <div className="flex h-11 shrink-0 items-center gap-1.5 border-b pr-2 pl-3">
         <h2 className="text-[12.5px] font-semibold">Messages</h2>
         <span className="text-[11.5px] text-muted-foreground tabular-nums">{entries.length}</span>
@@ -343,7 +364,6 @@ export function Designer({ file }: { file?: string }) {
   const again = useRef(new Set<string>())
   const written = useRef(new Map<string, Set<string>>())
   const histories = useRef(new Map<string, DocHistory<DesignerDoc>>())
-  const kinds = useRef(new Map<string, { mtime: number; entry: Entry }>())
   const write = useCallback(async (p: string, content: string) => {
     const mine = written.current.get(p) ?? new Set()
     mine.add(content)
@@ -364,23 +384,13 @@ export function Designer({ file }: { file?: string }) {
     const id = ++listing.current
     const files = (await api.files("messages")).filter((f) => isDoc(f.path))
     const list = await Promise.all(
-      files.map(async (f): Promise<Entry> => {
+      files.map((f) => {
         const known = draftsRef.current[f.path]
-        if (known) return { path: f.path, kind: known.doc.kind }
-        const cached = kinds.current.get(f.path)
-        if (cached && cached.mtime === f.mtime) return cached.entry
-        let entry: Entry
-        try {
-          entry = { path: f.path, kind: parseDoc(await api.read(f.path), f.path).kind }
-        } catch {
-          entry = { path: f.path, broken: true }
-        }
-        kinds.current.set(f.path, { mtime: f.mtime, entry })
-        return entry
+        return known ? { path: f.path, kind: known.doc.kind } : readEntry(f)
       }),
     )
     if (id !== listing.current) return
-    setEntries(list)
+    setEntries(list.sort(byName))
     setLoading(false)
   }, [])
 
@@ -518,9 +528,7 @@ export function Designer({ file }: { file?: string }) {
         await write(p, content)
         setDrafts((all) => (all[p] ? { ...all, [p]: { doc: all[p].doc, saved: content } } : all))
         setEntries((list) =>
-          list.some((e) => e.path === p)
-            ? list
-            : [...list, { path: p, kind: d.doc.kind }].sort((a, b) => a.path.localeCompare(b.path)),
+          list.some((e) => e.path === p) ? list : [...list, { path: p, kind: d.doc.kind }].sort(byName),
         )
         if (pathRef.current === p) setConflict(null)
       } catch (e) {
@@ -583,11 +591,7 @@ export function Designer({ file }: { file?: string }) {
     }
     histories.current.delete(p)
     setDrafts((all) => ({ ...all, [p]: { doc, saved: content } }))
-    setEntries((list) =>
-      list.some((e) => e.path === p)
-        ? list
-        : [...list, { path: p, kind: doc.kind }].sort((a, b) => a.path.localeCompare(b.path)),
-    )
+    setEntries((list) => (list.some((e) => e.path === p) ? list : [...list, { path: p, kind: doc.kind }].sort(byName)))
     go("designer", p)
   }
 
@@ -623,9 +627,7 @@ export function Designer({ file }: { file?: string }) {
       delete out[from]
       return out
     })
-    setEntries((list) =>
-      list.map((e) => (e.path === from ? { ...e, path: to } : e)).sort((a, b) => a.path.localeCompare(b.path)),
-    )
+    setEntries((list) => list.map((e) => (e.path === from ? { ...e, path: to } : e)).sort(byName))
     if (pathRef.current === from) go("designer", to)
   }
 

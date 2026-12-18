@@ -1,4 +1,4 @@
-import type { DiscordComponent, Modal, ModalValues, World } from "@bydefeat/defeat.preview"
+import type { DiscordComponent, Modal, ModalValues } from "@bydefeat/defeat.preview"
 import type { TraceEvent } from "@bydefeat/defeatscript"
 import { AlertCircle, CheckCircle2, Copy, FileCode2, RefreshCw, Workflow } from "lucide-react"
 import {
@@ -13,7 +13,7 @@ import {
 import { CodeEditor, type CodeSpan } from "../components/code-editor"
 import { clock, lineCol, type TraceRun, TraceTree, useTraceRuns } from "../components/trace-tree"
 import { Select, toast } from "../components/ui"
-import { ApiError, api, type CheckError, type FileInfo, type SimReplies } from "../lib/api"
+import { ApiError, api, type CheckError, type FileInfo, type SimReplies, type SimStart } from "../lib/api"
 import { consume, useIntent } from "../lib/intent"
 import { useProject } from "../lib/project"
 import { load, save } from "../lib/storage"
@@ -30,7 +30,7 @@ $color[#5865F2]
 $addField[Server;$guildName;true]
 $addField[Members;$guildMemberCount;true]`
 
-type Session = { world: World; commands: number; warnings: string[]; code: string; name: string; type: string }
+type Session = SimStart & { code: string; name: string; type: string }
 type Log = { id: number; line: string; at: number }
 type Action = { turn: { input?: string; event?: string }; call: (user: string) => Promise<SimReplies> }
 
@@ -190,7 +190,9 @@ export function Playground() {
         setChanged(false)
         latest.current.changed = false
         setUser((u) => u || r.world.author.name)
-        if (reason) note(reason)
+        if (r.editorErrors)
+          note("The code in the editor has problems, so it is not loaded. The project's commands still run.", "danger")
+        else if (reason) note(reason)
         return true
       } catch (err) {
         if (id !== starts.current) return false
@@ -483,14 +485,16 @@ export function Playground() {
         ? { tone: "bg-muted-foreground/40", text: "No session" }
         : dirty
           ? { tone: "bg-amber-500", text: "Edited, reloads on the next message" }
-          : { tone: "bg-ok", text: "Live" }
+          : session.editorErrors
+            ? { tone: "bg-danger", text: "Editor code not loaded" }
+            : { tone: "bg-ok", text: "Live" }
 
   const commandFiles = files.filter((f) => !f.path.startsWith("flows/"))
   const flowFiles = files.filter((f) => f.path.startsWith("flows/"))
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col border-b lg:border-r lg:border-b-0">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-visible">
+      <section className="flex min-h-[max(85vh,560px)] min-w-0 shrink-0 flex-col border-b lg:min-h-0 lg:flex-1 lg:shrink lg:border-r lg:border-b-0">
         <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-panel px-3">
           <Select
             aria-label="Trigger"
@@ -547,8 +551,11 @@ export function Playground() {
           <span className="text-foreground/80 tabular-nums" data-commands={session?.commands ?? 0}>
             {session ? `${session.commands} ${session.commands === 1 ? "command" : "commands"} loaded` : "Not loaded"}
           </span>
-          <span className="flex items-center gap-1">
-            <FileCode2 className="size-3 text-brand" />
+          <span
+            className={`flex items-center gap-1 ${session?.editorErrors ? "text-danger line-through" : ""}`}
+            data-tip={session?.editorErrors ? "Not loaded, fix the problems in the editor" : undefined}
+          >
+            <FileCode2 className={`size-3 ${session?.editorErrors ? "" : "text-brand"}`} />
             editor
           </span>
           {commandFiles.map((f) => (

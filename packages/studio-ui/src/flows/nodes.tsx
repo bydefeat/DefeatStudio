@@ -14,7 +14,7 @@ import { CircleAlert, Plus, X } from "lucide-react"
 import { type CSSProperties, createContext, memo, type ReactNode, use } from "react"
 import { tokenize } from "../components/code-editor"
 import { cx } from "../components/ui"
-import { triggerLabel, triggerSummary } from "./graph"
+import { fieldCount, triggerLabel, triggerSummary } from "./graph"
 import { NODE_META, nodeIcon } from "./meta"
 
 export interface NodeData extends Record<string, unknown> {
@@ -148,7 +148,7 @@ const argLabel = (fn: CatalogFunction | undefined, i: number) => {
 function messageSummary(node: FlowNode & { type: "message" }) {
   const { doc } = node.data
   if (doc.kind === "modal")
-    return { title: doc.modal.title || "Untitled modal", lines: [`${doc.modal.components.length} field(s)`] }
+    return { title: doc.modal.title || "Untitled modal", lines: [fieldCount(doc.modal.components.length)] }
   const m = doc.message
   const lines: string[] = []
   if (m.content) lines.push(m.content)

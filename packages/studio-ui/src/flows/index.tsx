@@ -1,14 +1,14 @@
-import type { FlowDoc, Trigger } from "@bydefeat/defeat.studio/core"
+import { commandKeys, type FlowDoc, freeTrigger, type Trigger } from "@bydefeat/defeat.studio/core"
 import { CircleAlert, LoaderCircle, Workflow } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Dialog, toast } from "../components/ui"
+import { confirm, Dialog, toast } from "../components/ui"
 import { api } from "../lib/api"
 import { setDirty } from "../lib/dirty"
 import { consume, useIntent } from "../lib/intent"
 import { go } from "../lib/route"
 import { useServer } from "../lib/ws"
 import { Editor } from "./editor"
-import { FLOW_NAME, flowPath, nameOf } from "./graph"
+import { FLOW_NAME, flowPath, nameOf, triggerSummary } from "./graph"
 import type { History } from "./history"
 import { type Entry, Sidebar, TemplateGallery, uniqueName } from "./sidebar"
 import { BLANK_TRIGGERS, blankFlow, type Template } from "./templates"
@@ -26,6 +26,7 @@ export function Flows({ file }: { file?: string }) {
   const [loaded, setLoaded] = useState<{ name: string; doc?: FlowDoc; error?: string }>()
   const [gallery, setGallery] = useState(false)
   const [busy, setBusy] = useState<string>()
+  const adding = useRef(false)
   const [dirty, setDirtySet] = useState<Set<string>>(() => new Set())
   const [newRequest, setNewRequest] = useState<number>()
   const current = useRef<{ doc?: FlowDoc }>({})
@@ -54,6 +55,7 @@ export function Flows({ file }: { file?: string }) {
         return entry
       }),
     )
+    list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }))
     if (id === listing.current) setEntries(list)
     return list
   }, [])
@@ -117,6 +119,7 @@ export function Flows({ file }: { file?: string }) {
   }
 
   const taken = () => new Set((entries ?? []).map((e) => e.name.toLowerCase()))
+  const commands = () => new Set((entries ?? []).flatMap((e) => commandKeys(e.trigger)))
 
   const create = async (docs: FlowDoc[]) => {
     for (const d of docs) {
@@ -153,20 +156,47 @@ export function Flows({ file }: { file?: string }) {
   }
 
   const addTemplate = async (t: Template) => {
-    if (busy) return
+    if (adding.current) return
+    adding.current = true
+    const list = entries ?? []
+    const present = t.flows.some((f) =>
+      list.some((e) => e.name.toLowerCase() === f.name.toLowerCase() && e.trigger?.kind === f.trigger.kind),
+    )
+    const listens = t.flows.some((f) => f.trigger.kind === "event" || f.trigger.kind === "extension")
+    if (
+      present &&
+      !(await confirm({
+        title: `${t.title} is already in this project`,
+        body: `Adding it again creates copies with new command names.${listens ? " Its event listeners would run twice, once for each copy." : ""}`,
+        confirmLabel: "Add copies",
+      }))
+    ) {
+      adding.current = false
+      return
+    }
     setBusy(t.id)
     const names = taken()
+    const used = commands()
+    const renamed: string[] = []
     const docs = t.flows.map((f) => {
       const n = uniqueName(f.name, names)
       names.add(n.toLowerCase())
-      return { ...f, name: n }
+      const trigger = freeTrigger(f.trigger, used)
+      if (trigger !== f.trigger && triggerSummary(trigger) !== triggerSummary(f.trigger))
+        renamed.push(`${triggerSummary(f.trigger)} is now ${triggerSummary(trigger)}`)
+      return { ...f, name: n, trigger }
     })
     try {
       await create(docs)
       setGallery(false)
+      if (renamed.length)
+        toast(`Renamed ${renamed.length === 1 ? "a command" : "commands"} already in use`, {
+          description: renamed.join(", "),
+        })
     } catch (e) {
       toast.error("Could not add the template", { description: (e as Error).message })
     } finally {
+      adding.current = false
       setBusy(undefined)
     }
   }
@@ -201,7 +231,11 @@ export function Flows({ file }: { file?: string }) {
         onDuplicate={async (n) => {
           const source =
             n === name && current.current.doc ? current.current.doc : await readFlow(n).catch(() => undefined)
-          if (source) await create([{ ...source, name: uniqueName(`${n}-copy`, taken()) }]).catch(fail)
+          if (!source) return
+          const used = commands()
+          for (const k of commandKeys(source.trigger)) used.add(k)
+          const copy = { ...source, name: uniqueName(`${n}-copy`, taken()), trigger: freeTrigger(source.trigger, used) }
+          await create([copy]).catch(fail)
         }}
         onDelete={async (n) => {
           try {
@@ -223,6 +257,7 @@ export function Flows({ file }: { file?: string }) {
           current={current.current}
           cache={cache.current}
           onDirty={onDirty}
+          others={entries}
           onRename={(d, to) => rename(d, name, to)}
         />
       ) : name && loaded?.error ? (

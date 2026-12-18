@@ -73,7 +73,7 @@ export function EventMenu({
         Fire event
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-30 mt-1.5 w-[340px] overflow-hidden rounded-lg border bg-panel text-[13px] text-foreground shadow-xl shadow-black/10">
+        <div className="absolute top-full right-0 z-30 mt-1.5 w-[340px] overflow-hidden rounded-lg whitespace-normal border bg-panel text-[13px] text-foreground shadow-xl shadow-black/10">
           {event ? (
             <div className="grid gap-3 p-3">
               <button
@@ -102,7 +102,7 @@ export function EventMenu({
                   placeholder='Optional JSON, such as {"user": "bob"}'
                   rows={4}
                   spellCheck={false}
-                  className="resize-y rounded-md border bg-background px-2 py-1.5 text-xs tabular-nums outline-none focus:border-brand"
+                  className="resize-none rounded-md border bg-background px-2 py-1.5 text-xs tabular-nums outline-none focus:border-brand"
                 />
                 {error && <span className="text-xs text-danger">{error}</span>}
               </label>

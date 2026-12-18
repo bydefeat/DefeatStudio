@@ -90,12 +90,14 @@ export function NodePicker({
   catalog,
   installed,
   onPick,
+  onClose,
   focus,
   className,
 }: {
   catalog?: Catalog
   installed: Set<string>
   onPick: (pick: Pick) => void
+  onClose?: () => void
   focus?: boolean
   className?: string
 }) {
@@ -158,6 +160,7 @@ export function NodePicker({
     if (e.key === "ArrowDown") setActive((a) => Math.min(a + 1, flat.length - 1))
     else if (e.key === "ArrowUp") setActive((a) => Math.max(a - 1, 0))
     else if (e.key === "Enter" && flat[active]) onPick(flat[active].pick)
+    else if (e.key === "Escape" && onClose) onClose()
     else return
     e.preventDefault()
   }

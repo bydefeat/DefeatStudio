@@ -88,7 +88,7 @@ export interface CanvasProps {
 }
 
 const SNAP: [number, number] = [16, 16]
-const FIT = { padding: 0.3, maxZoom: 1 }
+export const FIT = { padding: "12%", maxZoom: 1 } as const
 const DELETE_KEYS = ["Delete", "Backspace"]
 const MULTI_KEYS = ["Meta", "Control", "Shift"]
 const PRO = { hideAttribution: true }
@@ -334,7 +334,7 @@ export function Canvas(props: CanvasProps) {
         fitViewOptions={FIT}
         style={VARS}
         proOptions={PRO}
-        className="flow-canvas"
+        className="flow-canvas @container"
       >
         <Background variant={BackgroundVariant.Dots} gap={16} size={1.1} className="opacity-60" />
         <MiniMap<CanvasNode>
@@ -346,7 +346,7 @@ export function Canvas(props: CanvasProps) {
           nodeStrokeWidth={0}
           style={MINIMAP_STYLE}
           ariaLabel=""
-          className="overflow-hidden rounded-lg! border bg-panel!"
+          className="overflow-hidden rounded-lg! border bg-panel! @max-[560px]:hidden!"
         />
         <Panel position="bottom-left" className="flex flex-col overflow-hidden rounded-lg border bg-panel">
           <IconButton

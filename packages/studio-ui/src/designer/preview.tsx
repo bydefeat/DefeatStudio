@@ -174,7 +174,8 @@ export type Vars = Record<string, string>
 export type VarsUpdate = (vars: Vars) => Vars | undefined
 
 function SampleValues({ doc, onVars }: { doc: DesignerDoc; onVars: (update: VarsUpdate) => void }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(() => loadChoice("designer.samples", ["open", "closed"], "open") === "open")
+  useEffect(() => save("designer.samples", open ? "open" : "closed"), [open])
   const used = usedVars(doc)
   const values = doc.vars ?? {}
   const names = [...new Set([...used, ...Object.keys(values)])]
@@ -217,7 +218,7 @@ function SampleValues({ doc, onVars }: { doc: DesignerDoc; onVars: (update: Vars
         )}
       </div>
       {open && (
-        <div className="grid max-h-48 gap-1.5 overflow-y-auto px-3 pb-3">
+        <div className="grid max-h-[min(12rem,24cqh)] grid-cols-1 gap-1.5 overflow-y-auto px-3 pb-3">
           {!names.length && (
             <p className="text-[12px] text-muted-foreground">
               Functions such as $username in your text show up here. Give them a value to see it in the preview.
@@ -242,8 +243,10 @@ function SampleValues({ doc, onVars }: { doc: DesignerDoc; onVars: (update: Vars
                 onChange={(e) => set(n, e.target.value)}
                 className="h-6 text-[12px]"
               />
-              {n in values && (
+              {n in values ? (
                 <IconButton icon={X} label={`Clear ${n}`} className="size-6" onClick={() => set(n, undefined)} />
+              ) : (
+                <span aria-hidden className="size-6 shrink-0" />
               )}
             </div>
           ))}
@@ -346,23 +349,31 @@ export const PreviewPane = memo(function PreviewPane({
           toast.success("JSON copied")
         },
       },
-      { type: "separator" },
-      {
-        key: "theme",
-        label: dark ? "Preview in light theme" : "Preview in dark theme",
-        icon: dark ? Sun : Moon,
-        onSelect: () => setTheme(dark ? "light" : "dark"),
-      },
-      {
-        key: "width",
-        label: width === "mobile" ? "Desktop width" : "Mobile width",
-        icon: width === "mobile" ? Monitor : Smartphone,
-        onSelect: () => setWidth(width === "mobile" ? "desktop" : "mobile"),
-      },
+      ...(tab === "preview"
+        ? [
+            { type: "separator" as const },
+            {
+              key: "theme",
+              label: dark ? "Preview in light theme" : "Preview in dark theme",
+              icon: dark ? Sun : Moon,
+              onSelect: () => setTheme(dark ? "light" : "dark"),
+            },
+            {
+              key: "width",
+              label: width === "mobile" ? "Desktop width" : "Mobile width",
+              icon: width === "mobile" ? Monitor : Smartphone,
+              onSelect: () => setWidth(width === "mobile" ? "desktop" : "mobile"),
+            },
+          ]
+        : []),
     ]
   })
   return (
-    <aside aria-label="Preview and output" onContextMenu={menu} className="flex min-h-0 flex-1 flex-col bg-background">
+    <aside
+      aria-label="Preview and output"
+      onContextMenu={menu}
+      className="flex min-h-0 flex-1 flex-col bg-background [container-type:size]"
+    >
       <div className="flex h-10 shrink-0 items-stretch gap-2 border-b px-2">
         <Tabs
           label="Output"

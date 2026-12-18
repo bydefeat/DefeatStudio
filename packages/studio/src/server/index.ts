@@ -201,8 +201,17 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
         return json(res, 200, { running: bot.running })
       case "POST /api/sim/start": {
         const b = await body(req)
+        const errorsIn = (code: string) => {
+          try {
+            return project.check(code, { allowUnsafe: true })
+          } catch (e) {
+            if (e instanceof HttpError && e.status === 409) return []
+            throw e
+          }
+        }
+        const editorErrors = typeof b.code === "string" ? errorsIn(b.code).length : 0
         const { commands, applicationCommands, extensions, warnings } = await project.simCommands(
-          typeof b.code === "string"
+          typeof b.code === "string" && !editorErrors
             ? {
                 code: b.code,
                 ...(typeof b.name === "string" ? { name: b.name } : {}),
@@ -210,13 +219,23 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
               }
             : undefined,
         )
+        const runnable = commands.filter((c) => {
+          if (typeof c.code !== "string") return true
+          const [error] = errorsIn(c.code)
+          if (error) warnings.push(`${c.path}: ${error.message} at ${error.line}:${error.col} (fix it to run it)`)
+          return !error
+        })
         const result = (await sim.start({
           root: project.root,
-          commands,
+          commands: runnable,
           applicationCommands,
           extensions,
         })) as Record<string, unknown>
-        return json(res, 200, { ...result, warnings: [...warnings, ...((result.warnings as string[]) ?? [])] })
+        return json(res, 200, {
+          ...result,
+          editorErrors,
+          warnings: [...warnings, ...((result.warnings as string[]) ?? [])],
+        })
       }
       case "POST /api/sim/stop":
         await sim.stop()

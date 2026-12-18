@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { findFunction } from "../src/core/catalog"
-import { checkFlow, compileFlow, nodeAt, ports } from "../src/core/flow"
+import { checkFlow, commandKeys, compileFlow, freeTrigger, nodeAt, ports, triggerClashes } from "../src/core/flow"
 import type { FlowDoc, FlowEdge, FlowNode, Trigger } from "../src/core/types"
 import { DS, errorsOf, registry, runText } from "./helpers"
 
@@ -343,5 +343,45 @@ describe("flow codegen", () => {
     expect((await runText(compileFlow(nested).code))?.trim()).toBe(shown)
     expect(await runText(compileFlow(top).code)).toBe(shown)
     expect(await runText(compileFlow(arg).code)).toBe(shown)
+  })
+})
+
+describe("trigger clashes", () => {
+  test("same command trigger is reported on every flow that has it", () => {
+    const clashes = triggerClashes([
+      { name: "rank", trigger: { kind: "prefix", name: "rank", aliases: ["level"] } },
+      { name: "rank-2", trigger: { kind: "prefix", name: "Rank" } },
+      { name: "lvl", trigger: { kind: "prefix", name: "stats", aliases: ["LEVEL"] } },
+      { name: "slash-rank", trigger: { kind: "slash", name: "rank", description: "x" } },
+      { name: "user", trigger: { kind: "context", target: "user", name: "Info" } },
+      { name: "message", trigger: { kind: "context", target: "message", name: "Info" } },
+      { name: "xp", trigger: { kind: "event", event: "messageCreate" } },
+      { name: "xp-2", trigger: { kind: "event", event: "messageCreate" } },
+      { name: "buy", trigger: { kind: "component", customId: "shop-buy" } },
+      { name: "buy-2", trigger: { kind: "component", customId: "shop-buy" } },
+      { name: "self", trigger: { kind: "prefix", name: "self", aliases: ["self"] } },
+    ])
+    expect(Object.fromEntries(clashes)).toEqual({
+      rank: ["rank-2", "lvl"],
+      "rank-2": ["rank"],
+      lvl: ["rank"],
+      buy: ["buy-2"],
+      "buy-2": ["buy"],
+    })
+    expect(commandKeys({ kind: "event", event: "ready" })).toEqual([])
+  })
+
+  test("freeTrigger renames clashing command names and drops taken aliases", () => {
+    const used = new Set(["prefix:rank", "prefix:rank-2", "prefix:level", "slash:shop"])
+    expect(freeTrigger({ kind: "prefix", name: "rank", aliases: ["level", "lv"] }, used)).toEqual({
+      kind: "prefix",
+      name: "rank-3",
+      aliases: ["lv"],
+    })
+    expect(used.has("prefix:rank-3") && used.has("prefix:lv")).toBe(true)
+    expect(freeTrigger({ kind: "slash", name: "shop", description: "d" }, used)).toMatchObject({ name: "shop-2" })
+    expect(freeTrigger({ kind: "prefix", name: "poll" }, used)).toEqual({ kind: "prefix", name: "poll" })
+    const event = { kind: "event", event: "messageCreate" } as const
+    expect(freeTrigger(event, used)).toBe(event)
   })
 })

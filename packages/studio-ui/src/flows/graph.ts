@@ -172,8 +172,8 @@ export const TRIGGER_KINDS: { kind: Trigger["kind"]; label: string; description:
   { kind: "context", label: "Context menu", description: "Apps menu on a user or a message" },
   {
     kind: "component",
-    label: "Button, menu or modal",
-    description: "Runs when a component with this custom ID is used",
+    label: "Component",
+    description: "Runs when a button, select menu or modal with this custom ID is used",
   },
   { kind: "event", label: "Discord event", description: "A member joins, a reaction is added, the bot starts..." },
   { kind: "extension", label: "Extension event", description: "A custom event from an installed extension" },
@@ -197,6 +197,8 @@ export function triggerSummary(t: Trigger | undefined): string {
       return t.event || "No event"
   }
 }
+
+export const fieldCount = (n: number) => `${n} field${n === 1 ? "" : "s"}`
 
 export const isInteraction = (t: Trigger | undefined) =>
   t?.kind === "slash" || t?.kind === "context" || t?.kind === "component"

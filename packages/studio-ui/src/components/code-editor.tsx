@@ -5,6 +5,8 @@ import {
   type CompletionContext,
   closeBrackets,
   closeBracketsKeymap,
+  closeCompletion,
+  completionStatus,
 } from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { bracketMatching, indentOnInput } from "@codemirror/language"
@@ -160,7 +162,8 @@ const theme = EditorView.theme({
     "--cm-span-line": "oklch(0.67 0.17 277 / 0.7)",
   },
   ".cm-scroller": {
-    fontFamily: '"Cascadia Code", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace',
+    fontFamily: "var(--font-sans)",
+    fontVariantNumeric: "tabular-nums",
     fontVariantLigatures: "none",
     lineHeight: "1.65",
   },
@@ -363,6 +366,7 @@ export function CodeEditor({
                 EditorView.updateListener.of((u) => {
                   if (u.docChanged) handlers.current.onChange?.(u.state.doc.toString())
                   if (u.selectionSet) handlers.current.onCursor?.(u.state.selection.main.head)
+                  if (!u.view.hasFocus && completionStatus(u.state)) queueMicrotask(() => closeCompletion(u.view))
                 }),
               ],
             }),

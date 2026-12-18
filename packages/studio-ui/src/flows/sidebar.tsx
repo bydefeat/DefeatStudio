@@ -9,7 +9,7 @@ import {
   Trash2,
   Workflow,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button, cx, IconButton, Popover, useContextMenu } from "../components/ui"
 import { focusOnMount } from "./fields"
 import { FLOW_NAME, TRIGGER_KINDS, triggerSummary } from "./graph"
@@ -171,6 +171,10 @@ function Row({
   const [mode, setMode] = useState<"rename" | "delete">()
   const [draft, setDraft] = useState(entry.name)
   const [error, setError] = useState<string>()
+  const self = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (active) self.current?.scrollIntoView({ block: "nearest" })
+  }, [active])
   const menu = useContextMenu([
     { key: "open", label: "Open", icon: SquareArrowOutUpRight, onSelect: onOpen },
     { key: "rename", label: "Rename", icon: Pencil, onSelect: () => setMode("rename") },
@@ -227,6 +231,7 @@ function Row({
       )}
     >
       <button
+        ref={self}
         type="button"
         onClick={onOpen}
         onDoubleClick={() => setMode("rename")}

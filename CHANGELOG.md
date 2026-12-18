@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.1
+
+### @bydefeat/defeat.preview 1.0.1
+
+- An image that cannot load (an avatar, an author or footer icon, a thumbnail, an image or a gallery item) shows a placeholder tile instead of the browser's broken image icon.
+- The modal paragraph input grows with its text instead of showing a resize grip.
+
+### @bydefeat/defeat.studio
+
+- Saving writes a temporary file in `.defeat/tmp` and renames it over the old one, so the bot, the simulator and the file watcher never read a half-written file, and a crash while saving keeps the previous version. A `.defeat` folder that links outside the project is refused.
+- Flows: adding a template that is already in the project asks first, and its commands get free names (`!rank` becomes `!rank-2`) instead of answering twice. Duplicating a flow renames its command the same way.
+- Flows: two flows with the same command (prefix name or alias, slash command, context menu, component custom ID) are a problem on both trigger nodes.
+- Flows: fit view leaves a margin around the nodes, Escape closes the node picker, and the picker closes when you click elsewhere or switch flows.
+- Flows: on a narrow window the flow name stays readable, Save and Run become icons and the minimap hides. The active flow scrolls into view in the sidebar, flows sort by name with numbers in order, a prefix command no longer offers "Reply to interaction", and "1 field(s)" reads "1 field".
+- Playground: below 1024 px wide the page scrolls instead of squeezing the editor to nothing under the trace.
+- Playground: a syntax error in the editor no longer stops every command. The project's commands still run and the editor says its code is not loaded. A broken command file in the project is skipped with a warning.
+- Playground: the code editor uses the app font, the completion list closes when the editor loses focus, and event descriptions end with an ellipsis.
+- Designer: a long title or summary no longer pushes the form wider than its pane, and the preview keeps room on a narrow window. The sample values panel remembers whether it is open.
+- Designer: switching to Components V2 lists what V2 has no place for (author icon, links, timestamp, footer icon) and asks first. Undo brings it back.
+- Designer: messages sort by name with numbers in order and the active one scrolls into view. Empty sample value rows line up, function descriptions show their code as chips, and the JSON tab's menu only lists what applies to it.
+- Brand, danger and success colours have at least 4.5:1 contrast with their text in both themes.
+- The Bot page's Start button no longer moves when the status changes. The command palette shows modals with the window icon. The header fits at narrow widths.
+
 ## 1.1.0
 
 ### @bydefeat/defeat.sim
