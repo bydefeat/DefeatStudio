@@ -38,7 +38,7 @@ import { AddMenu, Block, ComponentList, EmbedEditor, embedSummary, List, MODAL_I
 import { IdContext, IssueStore, IssuesContext, TextField } from "./fields"
 import { createHistory, type DocHistory, record, step } from "./history"
 import { create, EPHEMERAL, hexColor, label, nextId, put, SILENT, toClassic, toV2 } from "./model"
-import { PreviewPane } from "./preview"
+import { PreviewPane, type VarsUpdate } from "./preview"
 
 const LEAF: Record<string, string> = {
   custom_id: "custom ID",
@@ -424,6 +424,10 @@ export function MessageEditor({
   useLayoutEffect(() => store.set(issues), [store, issues])
   const latest = useRef(doc)
   latest.current = doc
+  const setVars = useCallback(
+    (update: VarsUpdate) => change(put(latest.current, "vars", update(latest.current.vars ?? {}))),
+    [change],
+  )
   const root = useRef<HTMLDivElement>(null)
   const id = useCallback((base: string) => nextId(latest.current, base), [])
   const keys = useRef({ undo, redo })
@@ -533,7 +537,7 @@ export function MessageEditor({
                 <ModalBody m={doc.modal} set={(modal) => change({ ...doc, modal })} issues={issues} />
               )}
             </section>
-            <PreviewPane doc={deferred} onChange={change} copyCode={copyCode} />
+            <PreviewPane doc={deferred} onVars={setVars} copyCode={copyCode} />
           </SplitPane>
         </div>
       </IdContext>

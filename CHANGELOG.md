@@ -9,6 +9,7 @@
 ### @bydefeat/defeat.studio
 
 - Needs `@bydefeat/defeat.sim` 1.0.1, so the Playground no longer leaves temporary folders behind.
+- Designer: a sample value typed right after an edit no longer undoes that edit. The sample values panel used to save the whole message from the copy shown in the preview, which can lag behind on a busy machine.
 
 ## 1.0.0
 

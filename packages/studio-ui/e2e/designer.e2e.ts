@@ -420,6 +420,36 @@ async function variables(page: Page) {
   await page.getByRole("button", { name: "Fill with samples" }).click()
   await preview(page).getByText("Server: Defeat Lounge").waitFor()
   check("fill with samples", true)
+  await save(page)
+  const saved = readDoc("hello")
+  check(
+    "sample values never bring back older text",
+    saved.message.embeds[0].title === "Server: $guildName" && saved.vars.$guildName === "Defeat Lounge",
+    saved.message.embeds[0].title,
+  )
+  const sampleBox = page.getByRole("textbox", { name: "$guildName", exact: true })
+  await page.evaluate(
+    ([a, b]) => {
+      const type = (el: HTMLInputElement, value: string) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(el, value)
+        el.dispatchEvent(new Event("input", { bubbles: true }))
+      }
+      type(a as HTMLInputElement, "Server: $guildName now")
+      type(b as HTMLInputElement, "Same task")
+    },
+    [await title.elementHandle(), await sampleBox.elementHandle()],
+  )
+  await preview(page).getByText("Server: Same task now").waitFor()
+  await save(page)
+  const raced = readDoc("hello")
+  check(
+    "a sample value typed in the same moment as an edit keeps the edit",
+    raced.message.embeds[0].title === "Server: $guildName now" && raced.vars.$guildName === "Same task",
+    raced.message.embeds[0].title,
+  )
+  await title.fill("Server: $guildName")
+  await sampleBox.fill("Defeat Lounge")
+  await preview(page).getByText("Server: Defeat Lounge").waitFor()
 }
 
 async function v2(page: Page) {

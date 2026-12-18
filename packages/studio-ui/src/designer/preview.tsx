@@ -26,7 +26,7 @@ import { memo, type ReactNode, useEffect, useMemo, useState } from "react"
 import { Button, cx, IconButton, Input, type MenuItem, Tabs, toast, useContextMenu } from "../components/ui"
 import { ApiError, api, type CheckError } from "../lib/api"
 import { loadChoice, save } from "../lib/storage"
-import { mapStrings, put, SAMPLES, sample, substitute, usedVars } from "./model"
+import { mapStrings, SAMPLES, sample, substitute, usedVars } from "./model"
 
 const vars = (dark: boolean) =>
   PALETTE.split(" ")
@@ -170,17 +170,21 @@ function CheckStatus({ check }: { check: CheckState }) {
   )
 }
 
-function SampleValues({ doc, onChange }: { doc: DesignerDoc; onChange: (doc: DesignerDoc) => void }) {
+export type Vars = Record<string, string>
+export type VarsUpdate = (vars: Vars) => Vars | undefined
+
+function SampleValues({ doc, onVars }: { doc: DesignerDoc; onVars: (update: VarsUpdate) => void }) {
   const [open, setOpen] = useState(true)
   const used = usedVars(doc)
   const values = doc.vars ?? {}
   const names = [...new Set([...used, ...Object.keys(values)])]
-  const set = (name: string, value: string | undefined) => {
-    const next = { ...values }
-    if (value === undefined) delete next[name]
-    else next[name] = value
-    onChange(put(doc, "vars", Object.keys(next).length ? next : undefined))
-  }
+  const set = (name: string, value: string | undefined) =>
+    onVars((vars) => {
+      const next = { ...vars }
+      if (value === undefined) delete next[name]
+      else next[name] = value
+      return Object.keys(next).length ? next : undefined
+    })
   const fillable = names.filter((n) => !values[n] && sample(n))
   return (
     <div className="shrink-0 border-t bg-panel">
@@ -200,11 +204,13 @@ function SampleValues({ doc, onChange }: { doc: DesignerDoc; onChange: (doc: Des
             variant="ghost"
             icon={Wand}
             className="ml-auto h-6 px-2 text-[11.5px]"
-            onClick={() => {
-              const next = { ...values }
-              for (const n of fillable) next[n] = sample(n) ?? ""
-              onChange({ ...doc, vars: next })
-            }}
+            onClick={() =>
+              onVars((vars) => {
+                const next = { ...vars }
+                for (const n of fillable) next[n] ||= sample(n) ?? ""
+                return next
+              })
+            }
           >
             Fill with samples
           </Button>
@@ -290,11 +296,11 @@ export function Preview({ doc, dark, className }: { doc: DesignerDoc; dark?: boo
 
 export const PreviewPane = memo(function PreviewPane({
   doc,
-  onChange,
+  onVars,
   copyCode = true,
 }: {
   doc: DesignerDoc
-  onChange: (doc: DesignerDoc) => void
+  onVars: (update: VarsUpdate) => void
   copyCode?: boolean
 }) {
   const [tab, setTab] = useState<"preview" | "code" | "json">("preview")
@@ -428,7 +434,7 @@ export const PreviewPane = memo(function PreviewPane({
               )}
             />
           </div>
-          <SampleValues doc={doc} onChange={onChange} />
+          <SampleValues doc={doc} onVars={onVars} />
         </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
