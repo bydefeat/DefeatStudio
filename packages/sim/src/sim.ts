@@ -1019,7 +1019,7 @@ const runExample: Sim["runExample"] = async (ex, { pkg, key, index, DefeatScript
         ? { name: word(input), code: ex.code }
         : { code: ex.code }
   const steps = [...(ex.setup ?? []), ...(ex.after ?? [])]
-  const commands = [
+  const commands: { name?: string; type?: string; code: string }[] = [
     command,
     ...steps
       .filter((s) => s.type)
