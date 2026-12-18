@@ -79,7 +79,7 @@ type Msg = {
 
 const nextMessage = (ws: WebSocket, match: (m: Msg) => boolean, ms = 5000) =>
   new Promise<Msg>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("no matching message")), ms)
+    const timer = setTimeout(() => reject(new Error(`no message matching ${match}`)), ms)
     ws.on("message", (raw) => {
       const m = JSON.parse(raw.toString()) as Msg
       if (match(m)) {

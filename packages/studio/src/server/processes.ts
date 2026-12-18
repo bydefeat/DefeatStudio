@@ -237,6 +237,12 @@ export function watchProject(root: string, push: Push): () => void {
     }
   }
 
+  let traceTimer: ReturnType<typeof setTimeout> | undefined
+  const traceSoon = () => {
+    clearTimeout(traceTimer)
+    traceTimer = setTimeout(readTrace, 30)
+  }
+
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const changed = (path: string) => {
     clearTimeout(timers.get(path))
@@ -255,7 +261,7 @@ export function watchProject(root: string, push: Push): () => void {
   const onPath = (path: string) => {
     const parts = path.split("/")
     if (parts.includes("node_modules")) return
-    if (path === TRACE) return void readTrace()
+    if (path === TRACE) return traceSoon()
     if (parts[0] === ".defeat") return
     changed(path)
   }
@@ -282,7 +288,7 @@ export function watchProject(root: string, push: Push): () => void {
       const name = filename?.toString()
       if (name && WATCHED.includes(name) && (event === "rename" || !watchers.has(name))) {
         attach(name)
-        if (name === ".defeat") void readTrace()
+        if (name === ".defeat") traceSoon()
       }
     })
     top.on("error", () => {})
@@ -291,5 +297,6 @@ export function watchProject(root: string, push: Push): () => void {
     top?.close()
     for (const w of watchers.values()) w.close()
     for (const t of timers.values()) clearTimeout(t)
+    clearTimeout(traceTimer)
   }
 }
