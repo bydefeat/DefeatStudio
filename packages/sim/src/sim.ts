@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util"
 import { crc32, deflateSync } from "node:zlib"
 import { type WebSocket, WebSocketServer } from "ws"
 import { advance, realNow, realTimeout, resetEnv, T } from "./env"
-import { type FakeMinecraft, minecraftOptions, startMinecraft, useFakeDns } from "./minecraft"
+import { type FakeMinecraft, minecraftOptions, playerOf, startMinecraft, useFakeDns } from "./minecraft"
 import { mojangFetch } from "./mojang"
 import { deauthorize, linkUser, oauthFetch, resetOauth } from "./oauth"
 import { api, dispatch, emit, files, gateway, send } from "./rest"
@@ -352,6 +352,7 @@ const scrub = (replies: Reply[]): Reply[] => {
     [state.mc.queryPort]: 25565,
     [state.mc.bedrockPort]: 19132,
     [state.mc.rconPort]: 25575,
+    [state.mc.managementPort]: 25585,
   }
   return JSON.parse(
     JSON.stringify(replies).replace(
@@ -620,7 +621,32 @@ const INTERACTION = /^\/|^\((?!then|you |another)[^)]*(click|picks|submits|Apps 
 const AUTO = new Set(["clientReady", "shardReady", "debug"])
 const EXTENSION_EVENTS: Record<string, string[]> = {
   "defeat-music": ["trackStart", "trackEnd", "trackError", "queueEnd", "playerDisconnect"],
-  "defeat-minecraft": ["serverOnline", "serverOffline", "playerCountChange"],
+  "defeat-minecraft": [
+    "serverOnline",
+    "serverOffline",
+    "playerCountChange",
+    "serverStarted",
+    "serverStopping",
+    "serverSaving",
+    "serverSaved",
+    "serverActivity",
+    "serverHeartbeat",
+    "playerJoin",
+    "playerLeave",
+    "operatorAdd",
+    "operatorRemove",
+    "allowlistAdd",
+    "allowlistRemove",
+    "banAdd",
+    "banRemove",
+    "ipBanAdd",
+    "ipBanRemove",
+    "gameruleChange",
+    "worldUpgradeStart",
+    "worldUpgradeProgress",
+    "worldUpgradeFinish",
+    "worldUpgradeFail",
+  ],
   "defeat-linked": ["userLinked", "userUnlinked"],
   "defeat-db": ["variableCreate", "variableUpdate", "variableDelete"],
 }
@@ -685,6 +711,7 @@ const fresh = async () => {
   resetEnv()
   resetWorld()
   resetOauth()
+  state.mc.reset()
   state.mc.setPlayers(["Alice", "Bob", "Carol"])
   await state.mc.setOnline(true)
   playing.clear()
@@ -817,6 +844,14 @@ const boot = (o: Boot) => {
     if (change.online !== undefined) await state.mc.setOnline(change.online)
     await poll()
   }
+  const note = (method: string, param?: unknown) => async () => {
+    await until(() => state.mc.connections() > 0, 1000)
+    state.mc.notify(method, param)
+  }
+  const roster = (names: string[]) => async () => {
+    await until(() => state.mc.connections() > 0, 1000)
+    state.mc.setPlayers(names)
+  }
   const linked = () => ext.get("defeat-linked").linked
   const link = (id: string) =>
     linkUser(linked().url, (userById(id) ?? userByName(id)) as any, ext.get("defeat-linked").handle)
@@ -833,6 +868,35 @@ const boot = (o: Boot) => {
     serverOnline: () => minecraft({ online: false }).then(() => minecraft({ players: ["Alice"], online: true })),
     serverOffline: () => minecraft({ online: false }),
     playerCountChange: () => minecraft({ players: ["Alice", "Bob", "Carol", "Notch", "jeb_"] }),
+    serverStarted: note("server/started"),
+    serverStopping: note("server/stopping"),
+    serverSaving: note("server/saving"),
+    serverSaved: note("server/saved"),
+    serverActivity: note("server/activity"),
+    serverHeartbeat: note("server/status", {
+      started: true,
+      players: state.mc.world.players,
+      version: { name: state.mc.world.gameVersion, protocol: state.mc.world.protocol },
+    }),
+    playerJoin: roster(["Alice", "Bob", "Carol", "Notch"]),
+    playerLeave: roster(["Alice", "Bob"]),
+    operatorAdd: note("operators/added", { player: playerOf("Alice"), permissionLevel: 4, bypassesPlayerLimit: false }),
+    operatorRemove: note("operators/removed", {
+      player: playerOf("Bob"),
+      permissionLevel: 4,
+      bypassesPlayerLimit: false,
+    }),
+    allowlistAdd: note("allowlist/added", playerOf("Notch")),
+    allowlistRemove: note("allowlist/removed", playerOf("Carol")),
+    banAdd: note("bans/added", { player: playerOf("jeb_"), reason: "Griefing the spawn", source: "Alice" }),
+    banRemove: note("bans/removed", playerOf("jeb_")),
+    ipBanAdd: note("ip_bans/added", { ip: "198.51.100.23", reason: "Spam bots", source: "Server" }),
+    ipBanRemove: note("ip_bans/removed", "198.51.100.23"),
+    gameruleChange: note("gamerules/updated", { key: "minecraft:keep_inventory", value: true, type: "boolean" }),
+    worldUpgradeStart: note("world/upgrade_started"),
+    worldUpgradeProgress: note("world/upgrade_progress", 0.42),
+    worldUpgradeFinish: note("world/upgrade_finished"),
+    worldUpgradeFail: note("world/upgrade_failed", "Not enough disk space"),
     userLinked: () => link(author.id).then(() => undefined),
     userUnlinked: async () => {
       if (

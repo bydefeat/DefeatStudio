@@ -46,17 +46,27 @@ startBotStore()
 
 function Mark() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className="size-5 text-brand"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      aria-hidden="true"
-    >
-      <rect x="3" y="3" width="7" height="7" rx="1.5" />
-      <rect x="14" y="14" width="7" height="7" rx="1.5" />
-      <path d="M10 6.5h4a2.5 2.5 0 0 1 2.5 2.5v5" />
+    <svg viewBox="0 0 25 25" width="25" height="25" className="shrink-0" aria-hidden="true">
+      <defs>
+        <linearGradient id="studio-mark-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffe27a" />
+          <stop offset="0.24" stopColor="#ffc629" />
+          <stop offset="0.52" stopColor="#f5a300" />
+          <stop offset="0.76" stopColor="#e08600" />
+          <stop offset="1" stopColor="#a35400" />
+        </linearGradient>
+      </defs>
+      <path
+        transform="scale(0.0477099)"
+        fill="url(#studio-mark-sky)"
+        d="M147 0H377C426 0 451 5 473 20C486 29 495 38 504 51C519 73 524 98 524 147V377C524 426 519 451 504 473C495 486 486 495 473 504C451 519 426 524 377 524H147C98 524 73 519 51 504C38 495 29 486 20 473C5 451 0 426 0 377V147C0 98 5 73 20 51C29 38 38 29 51 20C73 5 98 0 147 0Z"
+      />
+      <path
+        transform="translate(6 5)"
+        fill="#fff"
+        shapeRendering="crispEdges"
+        d="M2 0h9v2h-9zM1 3h11v1h-11zM0 4h13v2h-13zM0 6h5v2h-5zM8 6h5v2h-5zM0 8h6v1h-6zM7 8h6v1h-6zM1 9h5v2h-5zM7 9h5v2h-5zM2 11h4v1h-4zM7 11h4v1h-4zM3 12h3v1h-3zM7 12h3v1h-3zM4 13h2v1h-2zM7 13h2v1h-2zM5 14h1v1h-1zM7 14h1v1h-1z"
+      />
     </svg>
   )
 }

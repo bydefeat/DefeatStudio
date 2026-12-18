@@ -1,17 +1,23 @@
 import { createSocket, type Socket as Udp } from "node:dgram"
 import promises from "node:dns/promises"
 import { readFileSync } from "node:fs"
+import { createServer as createHttp } from "node:http"
 import { syncBuiltinESMExports } from "node:module"
 import { createServer, type Server, type Socket } from "node:net"
+import { type WebSocket, WebSocketServer } from "ws"
 import { hex, PLAYERS, png } from "./mojang"
 
 export type Player = { name: string; id: string }
 
 const dashed = (id: string) => id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5")
+export const playerOf = (name: string): Player => ({
+  name,
+  id: dashed(PLAYERS.find((x) => x.name === name)?.id ?? hex(name, "md5")),
+})
 
 export const WORLD = {
-  version: "Paper 1.21.4",
-  protocol: 769,
+  version: "Paper 1.21.11",
+  protocol: 774,
   max: 20,
   description: {
     text: "",
@@ -26,8 +32,8 @@ export const WORLD = {
     name: p.name,
     id: dashed(p.id),
   })) as Player[],
-  gameVersion: "1.21.4",
-  software: "Paper on 1.21.4-232",
+  gameVersion: "1.21.11",
+  software: "Paper on 1.21.11-69",
   plugins: ["LuckPerms 5.4.145", "EssentialsX 2.20.1", "WorldEdit 7.3.9"],
   map: "world",
   latency: 42,
@@ -95,10 +101,49 @@ const bindUdp = (onMessage: (msg: Buffer, reply: (b: Buffer) => void) => void, p
 
 const MAGIC = Buffer.from("00ffff00fefefefefdfdfdfd12345678", "hex")
 
+const SETTINGS = {
+  autosave: true,
+  difficulty: "normal",
+  enforce_allowlist: false,
+  use_allowlist: false,
+  pause_when_empty_seconds: 60,
+  player_idle_timeout: 0,
+  allow_flight: false,
+  spawn_protection_radius: 16,
+  force_game_mode: false,
+  game_mode: "survival",
+  view_distance: 10,
+  simulation_distance: 10,
+  accept_transfers: false,
+  status_heartbeat_interval: 0,
+  operator_user_permission_level: 4,
+  hide_online_players: false,
+  status_replies: true,
+  entity_broadcast_range: 100,
+} as Record<string, unknown>
+
+const GAMERULES = [
+  { key: "minecraft:keep_inventory", value: false, type: "boolean" },
+  { key: "minecraft:mob_griefing", value: true, type: "boolean" },
+  { key: "minecraft:pvp", value: true, type: "boolean" },
+  { key: "minecraft:random_tick_speed", value: 3, type: "integer" },
+  { key: "minecraft:max_entity_cramming", value: 24, type: "integer" },
+] as { key: string; value: boolean | number; type: string }[]
+
+type Ban = { reason?: string; source: string; expires?: string }
+
 export async function startMinecraft(overrides: Partial<World> = {}) {
   const world: World = { ...WORLD, ...overrides, bedrock: { ...WORLD.bedrock, ...overrides.bedrock } }
   const rconPassword = "defeat-rcon"
+  const managementSecret = "DefeatSimManagementSecret000000000000000"
   const whitelist = new Set(world.players.map((p) => p.name))
+  const manage = {
+    settings: { ...SETTINGS },
+    gamerules: GAMERULES.map((r) => ({ ...r })),
+    bans: [] as (Ban & { player: Player })[],
+    ipBans: [] as (Ban & { ip: string })[],
+    operators: [] as { player: Player; permissionLevel: number; bypassesPlayerLimit: boolean }[],
+  }
   let online = true
   const later = (ms: number, fn: () => void) => setTimeout(fn, ms)
 
@@ -258,9 +303,227 @@ export async function startMinecraft(overrides: Partial<World> = {}) {
     later(world.latency, () => reply(out))
   }, 0)
 
+  const known = (p: unknown): Player | undefined => {
+    const o = (p && typeof p === "object" ? p : {}) as { id?: unknown; name?: unknown }
+    const id = typeof o.id === "string" ? o.id.replace(/-/g, "").toLowerCase() : undefined
+    const name = typeof o.name === "string" ? o.name.toLowerCase() : undefined
+    const hit = (x: Player) => (id ? x.id.replace(/-/g, "") === id : x.name.toLowerCase() === name)
+    const found = world.players.find(hit) ?? PLAYERS.map((x) => ({ name: x.name, id: dashed(x.id) })).find(hit)
+    return found && { name: found.name, id: found.id }
+  }
+  const allowlist = () => [...whitelist].map((name) => known({ name }) ?? playerOf(name))
+  const sockets = new Set<WebSocket>()
+  const notify = (method: string, param?: unknown) => {
+    const body = { jsonrpc: "2.0", method: `minecraft:notification/${method}`, id: null }
+    const text = JSON.stringify(param === undefined ? body : { ...body, params: [param] })
+    for (const ws of sockets) ws.send(text)
+  }
+  const serverState = () => ({
+    started: true,
+    players: world.players,
+    version: { name: world.gameVersion, protocol: world.protocol },
+  })
+  const fail = (code: number, message: string, data?: string) => ({ error: { code, message, ...(data && { data }) } })
+  const list = (param: unknown) => (Array.isArray(param) ? param : []) as Record<string, unknown>[]
+  const call = (method: string, params: unknown): { result: unknown } | { error: unknown } => {
+    const one = Array.isArray(params) ? params[0] : undefined
+    const ok = (result: unknown) => ({ result })
+    switch (method) {
+      case "rpc.discover":
+        return ok({ openrpc: "1.3.2", info: { title: "Minecraft Server JSON-RPC", version: "2.0.0" }, methods: [] })
+      case "minecraft:server/status":
+        return ok(serverState())
+      case "minecraft:players":
+        return ok(world.players)
+      case "minecraft:allowlist":
+        return ok(allowlist())
+      case "minecraft:allowlist/set":
+      case "minecraft:allowlist/clear":
+      case "minecraft:allowlist/add":
+        if (!method.endsWith("/add")) {
+          for (const p of allowlist()) notify("allowlist/removed", p)
+          whitelist.clear()
+        }
+        for (const p of list(one).map(known))
+          if (p && !whitelist.has(p.name)) {
+            whitelist.add(p.name)
+            notify("allowlist/added", p)
+          }
+        return ok(allowlist())
+      case "minecraft:allowlist/remove":
+        for (const p of list(one).map(known)) if (p && whitelist.delete(p.name)) notify("allowlist/removed", p)
+        return ok(allowlist())
+      case "minecraft:bans":
+        return ok(manage.bans)
+      case "minecraft:bans/add":
+        for (const b of list(one)) {
+          const p = known(b.player)
+          if (!p || manage.bans.some((x) => x.player.id === p.id)) continue
+          const ban = { player: p, reason: String(b.reason ?? "Banned by an operator."), source: "Management server" }
+          const entry = typeof b.expires === "string" ? { ...ban, expires: b.expires } : ban
+          manage.bans.push(entry)
+          notify("bans/added", entry)
+          if (world.players.some((x) => x.id === p.id)) {
+            world.players = world.players.filter((x) => x.id !== p.id)
+            notify("players/left", p)
+          }
+        }
+        return ok(manage.bans)
+      case "minecraft:bans/remove":
+        for (const p of list(one).map(known)) {
+          const before = manage.bans.length
+          manage.bans = manage.bans.filter((b) => b.player.id !== p?.id)
+          if (p && manage.bans.length < before) notify("bans/removed", p)
+        }
+        return ok(manage.bans)
+      case "minecraft:bans/clear":
+        for (const b of manage.bans) notify("bans/removed", b.player)
+        manage.bans = []
+        return ok(manage.bans)
+      case "minecraft:ip_bans":
+        return ok(manage.ipBans)
+      case "minecraft:ip_bans/add":
+        for (const b of list(one)) {
+          const p = b.player === undefined ? undefined : known(b.player)
+          const online = p && world.players.some((x) => x.id === p.id)
+          const ip = typeof b.ip === "string" ? b.ip : online ? "198.51.100.23" : undefined
+          if (!ip || manage.ipBans.some((x) => x.ip === ip)) continue
+          const ban = { ip, reason: String(b.reason ?? "Banned by an operator."), source: "Management server" }
+          const entry = typeof b.expires === "string" ? { ...ban, expires: b.expires } : ban
+          manage.ipBans.push(entry)
+          notify("ip_bans/added", entry)
+        }
+        return ok(manage.ipBans)
+      case "minecraft:ip_bans/remove":
+        for (const ip of Array.isArray(one) ? (one as unknown[]) : []) {
+          const before = manage.ipBans.length
+          manage.ipBans = manage.ipBans.filter((b) => b.ip !== ip)
+          if (manage.ipBans.length < before) notify("ip_bans/removed", ip)
+        }
+        return ok(manage.ipBans)
+      case "minecraft:operators":
+        return ok(manage.operators)
+      case "minecraft:operators/add":
+        for (const o of list(one)) {
+          const p = known(o.player)
+          if (!p || manage.operators.some((x) => x.player.id === p.id)) continue
+          const op = {
+            player: p,
+            permissionLevel: typeof o.permissionLevel === "number" ? o.permissionLevel : 4,
+            bypassesPlayerLimit: o.bypassesPlayerLimit === true,
+          }
+          manage.operators.push(op)
+          notify("operators/added", op)
+        }
+        return ok(manage.operators)
+      case "minecraft:operators/remove":
+        for (const p of list(one).map(known)) {
+          const op = manage.operators.find((o) => o.player.id === p?.id)
+          if (!op) continue
+          manage.operators = manage.operators.filter((o) => o !== op)
+          notify("operators/removed", op)
+        }
+        return ok(manage.operators)
+      case "minecraft:players/kick": {
+        const kicked = list(one)
+          .map((k) => known(k.player))
+          .filter((p): p is Player => !!p && world.players.some((x) => x.id === p.id))
+        world.players = world.players.filter((x) => !kicked.some((k) => k.id === x.id))
+        for (const p of kicked) notify("players/left", p)
+        return ok(kicked)
+      }
+      case "minecraft:server/system_message":
+        return ok(true)
+      case "minecraft:server/save":
+        notify("server/saving")
+        later(5, () => notify("server/saved"))
+        return ok(true)
+      case "minecraft:server/stop":
+        notify("server/stopping")
+        later(5, () => void setOnline(false))
+        return ok(true)
+      case "minecraft:gamerules":
+        return ok(manage.gamerules)
+      case "minecraft:gamerules/update": {
+        const u = (one ?? {}) as { key?: unknown; value?: unknown }
+        const rule = manage.gamerules.find((r) => r.key === u.key)
+        if (!rule || typeof u.value !== (rule.type === "boolean" ? "boolean" : "number"))
+          return fail(-32602, "Invalid params", `Invalid parameter invocation ${method}`)
+        rule.value = u.value as boolean | number
+        notify("gamerules/updated", rule)
+        return ok(rule)
+      }
+    }
+    const setting = /^minecraft:serversettings\/(\w+?)(\/set)?$/.exec(method)
+    const name = setting?.[1] ?? ""
+    if (name === "max_players") {
+      if (setting?.[2]) world.max = Number(one)
+      return ok(world.max)
+    }
+    if (name === "motd") {
+      if (setting?.[2]) world.description = { text: String(one) }
+      return ok(
+        typeof world.description === "object"
+          ? (world.description as { text?: string }).text || world.hostname.replace(/§./g, "")
+          : String(world.description),
+      )
+    }
+    if (name in manage.settings) {
+      if (setting?.[2]) manage.settings[name] = one
+      return ok(manage.settings[name])
+    }
+    return fail(-32601, "Method not found")
+  }
+  const wss = new WebSocketServer({ noServer: true })
+  wss.on("connection", (ws) => {
+    sockets.add(ws)
+    ws.on("close", () => sockets.delete(ws))
+    ws.on("error", () => {})
+    ws.on("message", (raw) => {
+      let m: { id?: unknown; method?: unknown; params?: unknown }
+      try {
+        m = JSON.parse(String(raw))
+      } catch {
+        return ws.send(JSON.stringify({ jsonrpc: "2.0", id: null, ...fail(-32700, "Parse error") }))
+      }
+      const out = typeof m.method === "string" ? call(m.method, m.params) : fail(-32600, "Invalid Request")
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id ?? null, ...out }))
+    })
+  })
+  const managementServer = createHttp((_req, res) => res.writeHead(404).end())
+  managementServer.on("upgrade", (req, socket, head) => {
+    if (req.headers.authorization?.replace(/^Bearer /, "").trim() !== managementSecret) {
+      const body = '{"error":"Invalid API key"}'
+      socket.end(
+        `HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`,
+      )
+      return
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws))
+  })
+
   const javaPort = await listen(javaServer)
   const rconPort = await listen(rconServer)
+  const managementPort = await listen(managementServer)
   const close = (s: Server) => new Promise<void>((r) => (s.listening ? s.close(() => r()) : r()))
+  const drop = () => {
+    for (const ws of sockets) ws.terminate()
+    sockets.clear()
+  }
+  const setOnline = async (on: boolean) => {
+    if (on === online) return
+    online = on
+    if (on)
+      await Promise.all([
+        listen(javaServer, javaPort),
+        listen(rconServer, rconPort),
+        listen(managementServer, managementPort),
+      ])
+    else {
+      drop()
+      await Promise.all([close(javaServer), close(rconServer), close(managementServer)])
+    }
+  }
 
   return {
     host: "127.0.0.1",
@@ -269,20 +532,35 @@ export async function startMinecraft(overrides: Partial<World> = {}) {
     queryPort: query.address().port,
     rconPort,
     rconPassword,
+    managementPort,
+    managementSecret,
     world,
-    async setOnline(on: boolean) {
-      if (on === online) return
-      online = on
-      if (on) await Promise.all([listen(javaServer, javaPort), listen(rconServer, rconPort)])
-      else await Promise.all([close(javaServer), close(rconServer)])
+    setOnline,
+    notify,
+    connections: () => sockets.size,
+    reset() {
+      whitelist.clear()
+      for (const p of WORLD.players) whitelist.add(p.name)
+      Object.assign(manage, {
+        settings: { ...SETTINGS },
+        gamerules: GAMERULES.map((r) => ({ ...r })),
+        bans: [],
+        ipBans: [],
+        operators: [],
+      })
+      world.max = WORLD.max
+      world.description = WORLD.description
     },
     setPlayers(list: (string | Player)[]) {
-      world.players = list.map((p) =>
-        typeof p === "string" ? { name: p, id: dashed(PLAYERS.find((x) => x.name === p)?.id ?? hex(p, "md5")) } : p,
-      )
+      const before = world.players
+      world.players = list.map((p) => (typeof p === "string" ? playerOf(p) : p))
+      for (const p of world.players) if (!before.some((b) => b.id === p.id)) notify("players/joined", p)
+      for (const p of before) if (!world.players.some((b) => b.id === p.id)) notify("players/left", p)
     },
     async stop() {
-      await Promise.all([close(javaServer), close(rconServer)])
+      drop()
+      wss.close()
+      await Promise.all([close(javaServer), close(rconServer), close(managementServer)])
       bedrock.close()
       query.close()
     },
@@ -297,6 +575,7 @@ export const minecraftOptions = (fake: FakeMinecraft) => ({
       host: "play.example.com",
       queryPort: fake.queryPort,
       rcon: { host: fake.host, port: fake.rconPort, password: fake.rconPassword },
+      management: { host: fake.host, port: fake.managementPort, secret: fake.managementSecret },
     },
     "play.example.com": { host: "play.example.com", queryPort: fake.queryPort },
     "pe.example.com": {

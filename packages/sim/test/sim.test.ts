@@ -182,3 +182,52 @@ test("sandboxes go away with their worker, and a killed worker's are swept on th
   expect(r.status).toBe(0)
   expect(existsSync(killed.dir)).toBe(false)
 }, 30000)
+
+test("the minecraft management protocol: functions and notifications", async () => {
+  const require = createRequire(import.meta.url)
+  const module = require("@bydefeat/defeat.minecraft")
+  const DS = createRequire(require.resolve("@bydefeat/defeat.minecraft"))("@bydefeat/defeatscript")
+  const run = (pkg: string, key: string, input: string, code: string, output?: string) =>
+    sim.runExample(
+      { input, code, ...(output === undefined ? {} : { output }) },
+      { pkg, key, index: 0, DefeatScript: DS, extension: { base: "defeat-minecraft", module } },
+    )
+  const fn = (key: string, input: string, code: string) => run("defeat-minecraft", key, input, code)
+  const event = (key: string, code: string) => run("defeat-minecraft-events", key, `(${key})`, code)
+  const text = async (p: Promise<{ actual: { content?: string }[]; error?: string }>) => {
+    const r = await p
+    expect(r.error).toBeUndefined()
+    return r.actual.map((a) => a.content).join("\n")
+  }
+  expect(await text(fn("$mcServerState", "!version", "$mcServerState[;version.name]"))).toBe("1.21.11")
+  expect(await text(fn("$mcList", "!online", "$mcList[survival;players;, ]"))).toBe("Alice, Bob, Carol")
+  expect(await text(fn("$mcAllow", "!allow Notch", "$mcAllow[survival;$message] $mcList[;allowlist;,]"))).toBe(
+    "true Alice,Bob,Carol,Notch",
+  )
+  expect(await text(fn("$mcList", "!allowlist", "$mcList[survival;allowlist;,]"))).toBe("Alice,Bob,Carol")
+  expect(await text(fn("$mcBan", "!ban", "$mcBan[survival;jeb_;Griefing;7d] $mcList[survival;bans]"))).toBe(
+    'true ["jeb_"]',
+  )
+  expect(await text(fn("$mcKick", "!kick", "$mcKick[survival;Bob;Bye] $mcList[survival;players;,]"))).toBe(
+    "true Alice,Carol",
+  )
+  expect(await text(fn("$mcSetGamerule", "!rule", "$mcSetGamerule[survival;keepInventory;on]"))).toBe("true")
+  expect(await text(fn("$mcSetSetting", "!motd", "$mcSetSetting[survival;motd;Hello] $mcSetting[survival;motd]"))).toBe(
+    "Hello Hello",
+  )
+  expect((await fn("$mcManage", "!x", "$mcManage[survival;nope]")).error).toBe(
+    "$mcManage: survival: Method not found (at 1:1)",
+  )
+  expect(await text(event("playerJoin", "$sendMessage[1180000000000000103;$event.player.name joined]"))).toBe(
+    "Notch joined",
+  )
+  expect(await text(event("playerLeave", "$sendMessage[1180000000000000103;$event.player.name left]"))).toBe(
+    "Carol left",
+  )
+  expect(
+    await text(event("banAdd", "$sendMessage[1180000000000000103;$event.ban.player.name: $event.ban.reason]")),
+  ).toBe("jeb_: Griefing the spawn")
+  expect(await text(event("serverHeartbeat", "$sendMessage[1180000000000000103;$event.status.version.name]"))).toBe(
+    "1.21.11",
+  )
+}, 30_000)

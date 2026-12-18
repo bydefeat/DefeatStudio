@@ -31,7 +31,7 @@ await sim.close()
 
 `runExample` resolves `{ status: "ok" | "mismatch" | "error" | "skipped", actual, flat, expected, error, reason, unknown, ... }`. For an extension pass `extension: { base: "defeat-db", module: require("@bydefeat/defeat.db") }`. `createSim({ files: { dir, url } })` writes uploaded files to `dir/<pkg>/` and links them as `url/<pkg>/<file>`; without it they come back as data URLs. `worldJson()` is the world as the docs show it, `sim.world` the same object.
 
-`extensionFor(base, module, sim, options?)` builds an extension wired to the fakes (in-memory DefeatDB, Lavalink, Minecraft servers `survival`, `play.example.com`, `pe.example.com`, Linked Roles).
+`extensionFor(base, module, sim, options?)` builds an extension wired to the fakes (in-memory DefeatDB, Lavalink, Minecraft servers `survival` (with RCON and the management protocol), `play.example.com`, `pe.example.com`, Linked Roles).
 
 ## Sessions
 

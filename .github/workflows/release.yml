@@ -84,9 +84,10 @@ jobs:
         if: needs.plan.outputs.publish != ''
         run: |
           npm install -g npm@latest
+          set -o pipefail
           for p in ${{ needs.plan.outputs.publish }}; do
             cp COPYING "packages/$p/COPYING"
-            (cd "packages/$p" && npm publish --access public)
+            (cd "packages/$p" && npm publish --access public 2>&1 | tee "$RUNNER_TEMP/publish.log") || grep -qi "cannot publish over" "$RUNNER_TEMP/publish.log"
           done
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

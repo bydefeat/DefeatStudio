@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+### @bydefeat/defeat.sim
+
+- The simulated Minecraft server speaks the Minecraft Server Management Protocol of DefeatMinecraft 1.1: the allowlist (shared with the RCON `whitelist` command), bans, IP bans, operators, kicks, system messages, saving, stopping, server settings and game rules, with a `Bearer` secret like a real server. Changes send the same notifications a real server does, and the `survival` server in the options gets `management`.
+- The 21 new DefeatMinecraft events can be fired: `playerJoin` and `playerLeave` change the players online, the others send their notification.
+- The simulated server is Paper 1.21.11 (protocol 774), a version that has the protocol. Its allowlist, bans, operators, settings and game rules start over for every example.
+
+### @bydefeat/defeat.studio
+
+- Needs `@bydefeat/defeat.sim` 1.1.0, so the Playground runs the DefeatMinecraft management functions and events.
+- The function and event lists know the 19 management functions and 21 events of DefeatMinecraft 1.1.
+- The header shows the DefeatStudio pen nib, the same icon as the tab, instead of a generic workflow glyph.
+
 ## 1.0.1
 
 ### @bydefeat/defeat.sim
