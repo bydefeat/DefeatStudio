@@ -7,7 +7,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -19,6 +18,7 @@ import { dirname, join } from "node:path"
 import { WebSocket } from "ws"
 import type { FlowDoc } from "../src/core/types"
 import { type Studio, startStudio } from "../src/server/index"
+import { Project } from "../src/server/project"
 
 let studio: Studio
 let root: string
@@ -202,19 +202,16 @@ describe("security", () => {
   })
 
   test("a .defeat junction cannot carry temp files outside the project", async () => {
-    const saved = join(outside, "saved-defeat")
-    if (existsSync(join(root, ".defeat"))) renameSync(join(root, ".defeat"), saved)
-    symlinkSync(join(outside, "tmp-made"), join(root, ".defeat"), "junction")
+    const other = mkdtempSync(join(tmpdir(), "defeat-studio-junction-"))
     try {
-      const write = await authed("/api/file", {
-        method: "PUT",
-        body: { path: "messages/via-junction.json", content: "x" },
-      })
-      expect(write.status).toBe(403)
+      mkdirSync(join(other, "messages"))
+      symlinkSync(join(outside, "tmp-made"), join(other, ".defeat"), "junction")
+      const write = new Project(other).write("messages/via-junction.json", "x")
+      await expect(write).rejects.toMatchObject({ status: 403 })
       expect(existsSync(join(outside, "tmp-made"))).toBe(false)
+      expect(existsSync(join(other, "messages", "via-junction.json"))).toBe(false)
     } finally {
-      rmSync(join(root, ".defeat"))
-      if (existsSync(saved)) renameSync(saved, join(root, ".defeat"))
+      rmSync(other, { recursive: true, force: true })
     }
   })
 
