@@ -99,6 +99,8 @@ function Header({ onPalette }: { onPalette: () => void }) {
             aria-current={tab === t ? "page" : undefined}
             data-tab={t}
             onClick={() => openTab(t)}
+            onPointerEnter={() => void LOADERS[t]()}
+            onFocus={() => void LOADERS[t]()}
             data-tip={LABELS[t]}
             data-tip-kbd={`Alt+${i + 1}`}
             className={cx(
@@ -258,24 +260,11 @@ function Unreachable({ error }: { error: string }) {
   )
 }
 
-const idle = (f: () => void) =>
-  typeof requestIdleCallback === "function" ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 300)
-
 function Body() {
   const { tab } = useRoute()
   const { catalog, error } = useProject()
   const [visited, setVisited] = useState<Tab[]>([tab])
   if (!visited.includes(tab)) setVisited([...visited, tab])
-  useEffect(() => {
-    if (!catalog) return
-    let cancelled = false
-    idle(() => {
-      if (!cancelled) for (const t of TABS) void LOADERS[t]()
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [catalog])
   if (!catalog)
     return error ? (
       <Unreachable error={error} />
@@ -303,8 +292,12 @@ export function App() {
   const [help, setHelp] = useState(false)
   const openHelp = useCallback(() => setHelp(true), [])
   useEffect(() => {
+    if (palette) for (const t of TABS) void LOADERS[t]()
+  }, [palette])
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
+      if (e.key === "Alt" && !e.repeat) for (const t of TABS) void LOADERS[t]()
       const mod = e.ctrlKey || e.metaKey
       if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault()

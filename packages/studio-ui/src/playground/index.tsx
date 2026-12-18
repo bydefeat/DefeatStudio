@@ -149,6 +149,7 @@ export function Playground() {
   }, [])
 
   const listing = useRef(0)
+  const read = useRef(new Map<string, { mtime: number; size: number; text: string }>())
   const listed = useRef<Promise<void> | null>(null)
   const loadFiles = useCallback(() => {
     const id = ++listing.current
@@ -160,8 +161,19 @@ export function Playground() {
       signature.current = next
       setFiles(list)
       const ds = list.filter((f) => f.path.endsWith(".ds"))
-      const contents = await Promise.all(ds.map((f) => api.read(f.path).catch(() => "")))
+      const contents = await Promise.all(
+        ds.map(async (f) => {
+          const hit = read.current.get(f.path)
+          if (hit && hit.mtime === f.mtime && hit.size === f.size) return hit.text
+          const text = await api.read(f.path).catch(() => undefined)
+          if (text === undefined) return ""
+          read.current.set(f.path, { mtime: f.mtime, size: f.size, text })
+          return text
+        }),
+      )
       if (id !== listing.current) return
+      const keep = new Set(ds.map((f) => f.path))
+      for (const path of read.current.keys()) if (!keep.has(path)) read.current.delete(path)
       setSources(Object.fromEntries(ds.map((f, i) => [commandName(f.path), (contents[i] ?? "").trimEnd()])))
     })().finally(() => {
       if (listed.current === p) listed.current = null
