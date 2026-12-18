@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import { compileFlow, flowFiles, nodeAt } from "../core/flow"
@@ -132,13 +132,52 @@ export class Project {
     return readFile(full, "utf8")
   }
 
-  async write(rel: unknown, content: unknown) {
+  async write(rel: unknown, content: unknown, create = false) {
     if (typeof content !== "string") throw new HttpError(400, "content must be a string")
     const full = this.resolve(rel)
     await mkdir(dirname(full), { recursive: true })
     this.resolve(rel)
-    await writeFile(full, content)
+    await writeFile(full, content, create ? { flag: "wx" } : undefined).catch((e: NodeJS.ErrnoException) => {
+      throw e.code === "EEXIST" ? new HttpError(409, "A file with this name already exists") : e
+    })
     return this.rel(full)
+  }
+
+  async move(from: unknown, to: unknown) {
+    const src = this.resolve(from)
+    const dst = this.resolve(to)
+    const s = await stat(src).catch(() => undefined)
+    if (!s?.isFile()) throw new HttpError(404, "File not found")
+    const d = await stat(dst).catch(() => undefined)
+    if (d && (d.ino !== s.ino || d.dev !== s.dev)) throw new HttpError(409, "A file with this name already exists")
+    await mkdir(dirname(dst), { recursive: true })
+    this.resolve(to)
+    await rename(src, dst)
+    return this.rel(dst)
+  }
+
+  async search(query: unknown, limit = 100) {
+    if (typeof query !== "string" || !query.trim()) throw new HttpError(400, "q must be a non-empty string")
+    const needle = query.toLowerCase()
+    const results: { path: string; line: number; col: number; text: string }[] = []
+    for (const f of await this.list()) {
+      if (f.size > 1_000_000 || !/\.(ds|m?js|ts|json)$/.test(f.path)) continue
+      const lines = (await readFile(join(this.root, f.path), "utf8").catch(() => "")).split("\n")
+      for (let i = 0; i < lines.length; i++) {
+        const line = (lines[i] as string).replace(/\r$/, "")
+        const at = line.toLowerCase().indexOf(needle)
+        if (at === -1) continue
+        if (results.length === limit) return { results, truncated: true }
+        const from = Math.max(0, at - 50)
+        results.push({
+          path: f.path,
+          line: i + 1,
+          col: at + 1,
+          text: `${from ? "…" : ""}${line.slice(from, from + 200).trim()}`,
+        })
+      }
+    }
+    return { results, truncated: false }
   }
 
   async remove(rel: unknown) {

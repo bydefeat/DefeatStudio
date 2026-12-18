@@ -6,7 +6,7 @@
     "build": "vite build",
     "typecheck": "tsc",
     "test": "bun test --pass-with-no-tests",
-    "e2e": "bun e2e/designer.e2e.ts && bun e2e/playground.e2e.ts && bun e2e/flows.e2e.ts && bun e2e/app.e2e.ts",
+    "e2e": "bun e2e/designer.e2e.ts && bun e2e/playground.e2e.ts && bun e2e/flows.e2e.ts && bun e2e/files.e2e.ts && bun e2e/app.e2e.ts",
     "shots": "bun e2e/shots.ts"
   },
   "dependencies": {

@@ -165,7 +165,10 @@ const palette = async (page: Page) => {
   await page.keyboard.press("ControlOrMeta+k")
   await dialog.waitFor()
   await page.keyboard.type("zzzzqqq")
-  check("an unmatched query shows an empty state", await dialog.getByText(/Nothing matches/).isVisible())
+  check(
+    "an unmatched query shows an empty state once the search is done",
+    await until(() => dialog.getByText(/Nothing matches/).isVisible()),
+  )
   await page.keyboard.press("Escape")
   check("Escape closes the palette", await until(async () => (await dialog.count()) === 0))
 }
@@ -340,7 +343,7 @@ const routes = async (page: Page) => {
 
 const native = async (page: Page) => {
   console.log("No native UI")
-  for (const t of ["designer", "flows", "playground", "bot"]) {
+  for (const t of ["designer", "flows", "playground", "bot", "files"]) {
     await page.locator(`[data-tab="${t}"]`).click()
     await pause(400)
     const found = await page.evaluate(() => ({
@@ -439,7 +442,7 @@ const layout = async (page: Page) => {
     [1280, 720],
   ] as const) {
     await page.setViewportSize({ width, height })
-    for (const t of ["designer", "flows", "playground", "bot"]) {
+    for (const t of ["designer", "flows", "playground", "bot", "files"]) {
       await page.locator(`[data-tab="${t}"]`).click()
       await pause(500)
       const fit = await page.evaluate(() => ({

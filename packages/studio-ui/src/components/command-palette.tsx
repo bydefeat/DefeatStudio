@@ -2,7 +2,9 @@ import {
   AppWindow,
   Bot,
   CornerDownLeft,
+  FileCode2,
   FilePlus,
+  FileSearch,
   Keyboard,
   LayoutTemplate,
   type LucideIcon,
@@ -17,9 +19,10 @@ import {
 } from "lucide-react"
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react"
 import { byName, docName, type Entry, readEntry } from "../designer/model"
-import { api } from "../lib/api"
+import { isCode, isGenerated } from "../files/paths"
+import { api, type SearchHit } from "../lib/api"
 import { toggleBot, useBotState } from "../lib/bot"
-import { request } from "../lib/intent"
+import { request, reveal } from "../lib/intent"
 import { type Ranked, rank } from "../lib/rank"
 import { go, type Tab } from "../lib/route"
 import { toggleTheme, useTheme } from "../lib/theme"
@@ -39,9 +42,10 @@ const TAB_COMMANDS: { tab: Tab; label: string; icon: LucideIcon }[] = [
   { tab: "flows", label: "Flows", icon: Workflow },
   { tab: "playground", label: "Playground", icon: TerminalSquare },
   { tab: "bot", label: "Bot", icon: Bot },
+  { tab: "files", label: "Files", icon: FileCode2 },
 ]
 
-type Files = { messages: Entry[]; flows: string[] }
+type Files = { messages: Entry[]; flows: string[]; code: string[] }
 let cachedFiles: Files | null = null
 
 const stripFlow = (p: string) => p.replace(/^flows\//, "").replace(/\.flow\.json$/, "")
@@ -66,17 +70,21 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
   useEffect(() => {
     input.current?.focus()
     let live = true
-    Promise.all([api.files("messages").catch(() => []), api.files("flows").catch(() => [])]).then(
-      async ([messages, flows]) => {
-        cachedFiles = {
-          messages: (
-            await Promise.all(messages.filter((f) => /^messages\/.+\.message\.json$/.test(f.path)).map(readEntry))
-          ).sort(byName),
-          flows: flows.map((f) => f.path).filter((p) => /^flows\/[\w-]+\.flow\.json$/.test(p)),
-        }
-        if (live) setFiles(cachedFiles)
-      },
-    )
+    Promise.all([
+      api.files("messages").catch(() => []),
+      api.files("flows").catch(() => []),
+      api.files("commands").catch(() => []),
+      api.files("slash").catch(() => []),
+    ]).then(async ([messages, flows, commands, slash]) => {
+      cachedFiles = {
+        messages: (
+          await Promise.all(messages.filter((f) => /^messages\/.+\.message\.json$/.test(f.path)).map(readEntry))
+        ).sort(byName),
+        flows: flows.map((f) => f.path).filter((p) => /^flows\/[\w-]+\.flow\.json$/.test(p)),
+        code: [...commands, ...slash].map((f) => f.path).filter((p) => isCode(p) && !isGenerated(p)),
+      }
+      if (live) setFiles(cachedFiles)
+    })
     return () => {
       live = false
     }
@@ -111,6 +119,16 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
         keywords: p,
         icon: Workflow,
         run: () => go("flows", stripFlow(p)),
+      })
+    for (const p of files?.code ?? [])
+      out.push({
+        id: `file:${p}`,
+        group: "Command files",
+        label: p.slice(p.lastIndexOf("/") + 1),
+        hint: p,
+        keywords: p,
+        icon: FileCode2,
+        run: () => go("files", p),
       })
     const act = (cmd: Omit<Command, "group">) => out.push({ ...cmd, group: "Actions" })
     act({
@@ -181,7 +199,45 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
     return out
   }, [files, theme, bot.running, onHelp])
 
-  const shown = useMemo(() => rank(commands, query), [commands, query])
+  const needle = query.trim()
+  const [hits, setHits] = useState<{ query: string; list: SearchHit[]; truncated: boolean }>()
+  useEffect(() => {
+    if (needle.length < 2) return
+    let live = true
+    const t = setTimeout(() => {
+      api
+        .search(needle)
+        .then((r) => live && setHits({ query: needle, list: r.results, truncated: r.truncated }))
+        .catch(() => live && setHits({ query: needle, list: [], truncated: false }))
+    }, 120)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [needle])
+  const searching = needle.length >= 2 && hits?.query !== needle
+  const found = useMemo<Command[]>(
+    () =>
+      needle.length >= 2 && hits?.query === needle
+        ? hits.list.map((h) => ({
+            id: `hit:${h.path}:${h.line}:${h.col}`,
+            group: "In files",
+            label: h.text,
+            hint: `${h.path}:${h.line}`,
+            icon: FileSearch,
+            run: () => {
+              if (h.path.startsWith("messages/")) go("designer", h.path)
+              else if (/^flows\/[\w-]+\.flow\.json$/.test(h.path)) go("flows", stripFlow(h.path))
+              else {
+                go("files", h.path)
+                reveal(h.path, h.line, h.col, needle.length)
+              }
+            },
+          }))
+        : [],
+    [hits, needle],
+  )
+  const shown = useMemo(() => [...rank(commands, query), ...found], [commands, query, found])
   const current = Math.min(active, Math.max(0, shown.length - 1))
 
   useEffect(() => {
@@ -235,7 +291,7 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
                 setActive(0)
               }}
               onKeyDown={key}
-              placeholder="Search files, tabs and actions"
+              placeholder="Search files, tabs, actions and text in the project"
               aria-label="Search commands"
               role="combobox"
               aria-expanded="true"
@@ -271,7 +327,17 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
                   >
                     <c.icon className={cx("size-4 shrink-0", i === current ? "text-brand" : "text-muted-foreground")} />
                     <span className="truncate">{c.label}</span>
-                    {query && <span className="shrink-0 text-[11.5px] text-muted-foreground">{c.group}</span>}
+                    {query && (
+                      <span
+                        className={cx(
+                          "text-[11.5px] text-muted-foreground",
+                          c.group === "In files" ? "ml-auto min-w-0 max-w-[45%] truncate" : "shrink-0",
+                        )}
+                        data-hit-path={c.group === "In files" ? c.hint : undefined}
+                      >
+                        {c.group === "In files" ? c.hint : c.group}
+                      </span>
+                    )}
                     {c.hint && !query && (
                       <span className="min-w-0 truncate text-[11.5px] text-muted-foreground">{c.hint}</span>
                     )}
@@ -283,7 +349,7 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
                 </div>
               )
             })}
-            {!shown.length && (
+            {!shown.length && !searching && (
               <p className="px-3 py-10 text-center text-[12.5px] text-muted-foreground">Nothing matches “{query}”</p>
             )}
           </div>
@@ -297,7 +363,10 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
               <Kbd>Enter</Kbd>
               to run
             </span>
-            {!files && <span className="ml-auto">Loading files…</span>}
+            {(!files || searching) && <span className="ml-auto">{searching ? "Searching…" : "Loading files…"}</span>}
+            {!searching && needle.length >= 2 && hits?.truncated && (
+              <span className="ml-auto">Showing the first {hits.list.length} matches</span>
+            )}
           </div>
         </div>
       </div>

@@ -25,13 +25,20 @@ import { connection, reconnectNow } from "./lib/ws"
 type View = ComponentType<{ file?: string }>
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
-const LABELS: Record<Tab, string> = { designer: "Designer", flows: "Flows", playground: "Playground", bot: "Bot" }
+const LABELS: Record<Tab, string> = {
+  designer: "Designer",
+  flows: "Flows",
+  playground: "Playground",
+  bot: "Bot",
+  files: "Files",
+}
 
 const LOADERS: Record<Tab, () => Promise<{ default: View }>> = {
   designer: () => import("./designer").then((m) => ({ default: m.Designer })),
   flows: () => import("./flows").then((m) => ({ default: m.Flows })),
   playground: () => import("./playground").then((m) => ({ default: m.Playground })),
   bot: () => import("./bot").then((m) => ({ default: m.Bot })),
+  files: () => import("./files").then((m) => ({ default: m.Files })),
 }
 
 const VIEWS: Record<Tab, View> = {
@@ -39,6 +46,7 @@ const VIEWS: Record<Tab, View> = {
   flows: lazy(LOADERS.flows),
   playground: lazy(LOADERS.playground),
   bot: lazy(LOADERS.bot),
+  files: lazy(LOADERS.files),
 }
 
 startProject()
@@ -281,7 +289,7 @@ function Body() {
     return (
       <Activity key={t} mode={t === tab ? "visible" : "hidden"} name={t}>
         <Boundary name={LABELS[t]}>
-          <Suspense fallback={<Skeleton sidebar={t === "designer" || t === "flows"} />}>
+          <Suspense fallback={<Skeleton sidebar={t === "designer" || t === "flows" || t === "files"} />}>
             <View file={lastFile(t)} />
           </Suspense>
         </Boundary>
@@ -304,7 +312,7 @@ export function App() {
         return
       }
       if (hasLayers() || document.querySelector('[aria-modal="true"]')) return
-      if (e.altKey && !mod && !e.shiftKey && /^Digit[1-4]$/.test(e.code)) {
+      if (e.altKey && !mod && !e.shiftKey && /^Digit[1-5]$/.test(e.code)) {
         e.preventDefault()
         openTab(TABS[Number(e.code.slice(5)) - 1] as Tab)
       } else if (e.key === "?" && !mod && !e.altKey && !isEditable(e.target)) {

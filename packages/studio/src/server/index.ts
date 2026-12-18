@@ -177,8 +177,14 @@ export async function startStudio({ root, port = 4747, open = true }: StudioOpti
         return json(res, 200, { path: q("path"), content: await project.read(q("path")) })
       case "PUT /api/file": {
         const b = await body(req)
-        return json(res, 200, { path: await project.write(b.path, b.content) })
+        return json(res, 200, { path: await project.write(b.path, b.content, b.create === true) })
       }
+      case "POST /api/file/move": {
+        const b = await body(req)
+        return json(res, 200, { path: await project.move(b.from, b.to) })
+      }
+      case "GET /api/search":
+        return json(res, 200, await project.search(q("q")))
       case "DELETE /api/file":
         return json(res, 200, { deleted: await project.remove(q("path")) })
       case "POST /api/check": {

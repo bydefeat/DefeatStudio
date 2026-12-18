@@ -26,6 +26,7 @@ DefeatStudio runs on your machine, from your bot's folder, and edits the files o
 - **Flows:** drag-and-drop workflows with arrows, from a command, a button or an event through conditions to actions. Each flow compiles to a plain DefeatScript command file.
 - **Playground:** run your commands and flows against a simulated Discord: no token, no server, the same replies a real bot would send.
 - **Bot:** start and stop your real bot with live logs and a trace of every function it ran.
+- **Files:** edit the command files in `commands/` and `slash/`, with DefeatScript checked as you type. `Ctrl+K` searches the text of every project file.
 
 No account, no cloud: the server listens on `127.0.0.1` only and the interface ships inside the package.
 

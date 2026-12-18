@@ -47,6 +47,7 @@ export interface CodeEditorProps {
   onCursor?: (offset: number) => void
   placeholder?: string
   className?: string
+  plain?: boolean
 }
 
 const CALL = /\$[!#]{0,2}[A-Za-z_]\w*/y
@@ -284,6 +285,7 @@ export function CodeEditor({
   onCursor,
   placeholder,
   className = "",
+  plain = false,
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView>(null)
@@ -291,8 +293,8 @@ export function CodeEditor({
   const functions = useRef(new Map<string, CatalogFunction>())
   const handlers = useRef({ onChange, onCursor })
   handlers.current = { onChange, onCursor }
-  const initial = useRef({ value, readOnly, placeholder, errors, highlight })
-  initial.current = { value, readOnly, placeholder, errors, highlight }
+  const initial = useRef({ value, readOnly, placeholder, errors, highlight, plain })
+  initial.current = { value, readOnly, placeholder, errors, highlight, plain }
   const editable = useRef(new Compartment())
   const options = useRef<Completion[]>([])
   const keptState = useRef<{ state: EditorState; scroll: number } | null>(null)
@@ -351,9 +353,13 @@ export function CodeEditor({
                 bracketMatching(),
                 closeBrackets(),
                 highlightActiveLine(),
-                defeatscript,
-                autocompletion({ override: [complete], icons: false, activateOnTyping: true }),
-                hover,
+                initial.current.plain
+                  ? []
+                  : [
+                      defeatscript,
+                      autocompletion({ override: [complete], icons: false, activateOnTyping: true }),
+                      hover,
+                    ],
                 spanField,
                 theme,
                 EditorView.lineWrapping,

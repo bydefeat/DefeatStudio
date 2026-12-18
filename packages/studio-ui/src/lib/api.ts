@@ -43,6 +43,15 @@ export interface CheckError {
   code?: string
 }
 
+export interface SearchHit {
+  path: string
+  line: number
+  col: number
+  text: string
+}
+
+export type SearchResults = { results: SearchHit[]; truncated: boolean }
+
 export type ServerFlowError = FlowError & { span?: { start: number; end: number } }
 export type CompiledFlow = Omit<FlowResult, "errors"> & { errors: ServerFlowError[]; checked: boolean }
 export type SavedFlow = CompiledFlow & { saved: string[]; removed: string[] }
@@ -60,8 +69,13 @@ export const api = {
   read: (path: string) =>
     call<{ path: string; content: string }>("GET", `/api/file?path=${q(path)}`).then((r) => r.content),
   write: (path: string, content: string) => call<{ path: string }>("PUT", "/api/file", { path, content }),
+  create: (path: string, content: string) =>
+    call<{ path: string }>("PUT", "/api/file", { path, content, create: true }),
+  move: (from: string, to: string) => call<{ path: string }>("POST", "/api/file/move", { from, to }),
+  search: (query: string) => call<SearchResults>("GET", `/api/search?q=${q(query)}`),
   remove: (path: string) => call<{ deleted: boolean }>("DELETE", `/api/file?path=${q(path)}`),
-  check: (code: string) => call<{ errors: CheckError[] }>("POST", "/api/check", { code }).then((r) => r.errors),
+  check: (code: string, allowUnsafe?: boolean) =>
+    call<{ errors: CheckError[] }>("POST", "/api/check", { code, allowUnsafe }).then((r) => r.errors),
   compileFlow: (flow: FlowDoc) => call<CompiledFlow>("POST", "/api/flow/compile", { flow }),
   saveFlow: (flow: FlowDoc) => call<SavedFlow>("PUT", "/api/flow", { flow }),
   deleteFlow: (name: string) => call<{ removed: string[] }>("DELETE", `/api/flow?name=${q(name)}`),

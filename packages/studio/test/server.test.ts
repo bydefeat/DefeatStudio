@@ -254,6 +254,43 @@ describe("API", () => {
     expect((await api("/api/file", { method: "PUT", body: { path: "messages/a.json", content: 5 } })).status).toBe(400)
   })
 
+  test("create refuses to overwrite, move renames inside the project", async () => {
+    const put = (path: string, content: string, create?: boolean) =>
+      api("/api/file", { method: "PUT", body: { path, content, create } })
+    const move = (from: string, to: string) => api("/api/file/move", { method: "POST", body: { from, to } })
+    expect((await put("commands/a.ds", "A", true)).status).toBe(200)
+    expect((await put("commands/a.ds", "again", true)).status).toBe(409)
+    expect(readFileSync(join(root, "commands", "a.ds"), "utf8")).toBe("A")
+    expect((await move("commands/a.ds", "commands/ping.ds")).status).toBe(409)
+    expect((await move("commands/nope.ds", "commands/b.ds")).status).toBe(404)
+    expect((await move("commands/a.ds", "../outside.ds")).status).toBe(400)
+    expect((await move("commands/a.ds", "messages/../../x.ds")).status).toBe(400)
+    expect((await move("commands/a.ds", "slash/sub/b.ds")).json).toEqual({ path: "slash/sub/b.ds" })
+    expect(existsSync(join(root, "commands", "a.ds"))).toBe(false)
+    expect((await move("slash/sub/b.ds", "slash/sub/B.ds")).json).toEqual({ path: "slash/sub/B.ds" })
+    expect((await api("/api/file?path=slash/sub/B.ds")).json.content).toBe("A")
+    await api("/api/file?path=slash/sub/B.ds", { method: "DELETE" })
+  })
+
+  test("search finds lines across project files, capped and case-insensitive", async () => {
+    writeFileSync(join(root, "commands", "find.ds"), "first line\r\n  $title[Needle here]\nnothing")
+    try {
+      const { json } = await api("/api/search?q=NEEDLE")
+      expect(json.truncated).toBe(false)
+      expect(json.results).toEqual([{ path: "commands/find.ds", line: 2, col: 10, text: "$title[Needle here]" }])
+      expect((await api("/api/search?q=pong")).json.results[0]).toMatchObject({ path: "commands/ping.ds", line: 1 })
+      expect((await api("/api/search?q=")).status).toBe(400)
+      writeFileSync(join(root, "commands", "many.ds"), "hit\n".repeat(150))
+      const many = (await api("/api/search?q=hit")).json
+      expect(many.results).toHaveLength(100)
+      expect(many.truncated).toBe(true)
+      expect((await api("/api/search?q=secret")).json.results).toEqual([])
+    } finally {
+      rmSync(join(root, "commands", "find.ds"))
+      rmSync(join(root, "commands", "many.ds"), { force: true })
+    }
+  })
+
   test("a junction loop inside the project is listed once", async () => {
     symlinkSync(join(root, "commands"), join(root, "commands", "self"), "junction")
     try {

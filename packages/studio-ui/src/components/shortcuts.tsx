@@ -6,7 +6,7 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     items: [
       ["Command palette", "Ctrl+K"],
       ["Keyboard shortcuts", "?"],
-      ["Designer, Flows, Playground, Bot", "Alt+1 … Alt+4"],
+      ["Designer, Flows, Playground, Bot, Files", "Alt+1 … Alt+5"],
       ["Save", "Ctrl+S"],
       ["Close a menu or dialog", "Esc"],
     ],

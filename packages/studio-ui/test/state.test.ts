@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { FlowDoc, FlowNode } from "@bydefeat/defeat.studio/core"
 import { createHistory, LIMIT, MERGE_MS, record, step } from "../src/designer/history"
+import { checkPath, copyPath, flowOf, offsetOf, rows } from "../src/files/paths"
 import { freshIds, paste } from "../src/flows/graph"
 import { initial, reducer } from "../src/flows/history"
 import { rank } from "../src/lib/rank"
@@ -121,6 +122,7 @@ describe("routing", () => {
     expect(parse("#/flows/e2e")).toEqual({ tab: "flows", file: "e2e" })
     expect(parse("#/designer/messages/x.message.json")).toEqual({ tab: "designer", file: "messages/x.message.json" })
     expect(parse("#/bot/anything")).toEqual({ tab: "bot" })
+    expect(parse("#/files/commands/sub/a.ds")).toEqual({ tab: "files", file: "commands/sub/a.ds" })
     expect(parse("#/nope")).toEqual({ tab: "designer" })
   })
 
@@ -152,5 +154,45 @@ describe("command ranking", () => {
     expect(rank(items, "wlcm").map((i) => i.label)).toEqual(["welcome"])
     expect(rank(items, "zzz")).toEqual([])
     expect(rank(items, "  ")).toBe(items)
+  })
+})
+
+describe("files", () => {
+  test("paths are checked before create and rename", () => {
+    const taken = ["commands/ping.ds"]
+    expect(checkPath("commands/hello.ds", taken)).toBeUndefined()
+    expect(checkPath("slash\\deep\\x.ts", taken)).toBeUndefined()
+    expect(checkPath("commands/Ping.ds", taken)).toBe("A file with this path already exists")
+    expect(checkPath("commands/Ping.ds", taken, "commands/ping.ds")).toBeUndefined()
+    expect(checkPath("messages/a.ds", taken)).toContain("commands/ or slash/")
+    expect(checkPath("commands/a.txt", taken)).toContain(".ds")
+    expect(checkPath("commands/../a.ds", taken)).toContain("..")
+    expect(checkPath("commands/flows/a.js", taken)).toContain("Flows")
+    expect(checkPath(" ", taken)).toBe("Enter a file path")
+  })
+
+  test("copies get a free name, generated files know their flow", () => {
+    expect(copyPath("commands/a.ds", ["commands/a.ds", "commands/a-copy.ds"])).toBe("commands/a-copy-2.ds")
+    expect(flowOf("slash/flows/greet.js")).toBe("greet")
+    expect(flowOf("commands/a.ds")).toBeUndefined()
+  })
+
+  test("the tree lists folders before files and hides collapsed folders", () => {
+    const files = ["commands/z.ds", "commands/sub/b.ds", "commands/a.js", "slash/x.ts"]
+    expect(rows(files, new Set()).map((r) => `${r.depth}${r.kind[0]}:${r.name}`)).toEqual([
+      "0d:commands",
+      "1d:sub",
+      "2f:b.ds",
+      "1f:a.js",
+      "1f:z.ds",
+      "0d:slash",
+      "1f:x.ts",
+    ])
+    expect(rows(files, new Set(["commands"])).map((r) => r.path)).toEqual(["commands", "slash", "slash/x.ts"])
+  })
+
+  test("line and column map to an offset", () => {
+    expect(offsetOf("ab\ncd\nef", 2, 2)).toBe(4)
+    expect(offsetOf("ab", 9, 1)).toBe(2)
   })
 })
