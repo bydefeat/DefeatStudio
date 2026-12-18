@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
@@ -662,6 +662,24 @@ const clean = (input: string) =>
     .replace(/\s*\((\d+) (files?|images?) attached\)$/, "")
 const fileCount = (input: string) => Number(input.match(/\((\d+) (files?|images?) attached\)$/)?.[1] ?? 0)
 const SANDBOX = join(tmpdir(), `defeat-sim-${process.pid}`)
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+const sweepSandboxes = () => {
+  for (const name of readdirSync(tmpdir())) {
+    const pid = Number(/^defeat-sim-(\d+)(?:-|$)/.exec(name)?.[1])
+    if (pid && pid !== process.pid && !alive(pid)) rmSync(join(tmpdir(), name), { recursive: true, force: true })
+  }
+}
+const dropSandbox = () => {
+  if (process.cwd().startsWith(SANDBOX)) process.chdir(tmpdir())
+  rmSync(SANDBOX, { recursive: true, force: true })
+}
 
 const fresh = async () => {
   resetEnv()
@@ -1030,7 +1048,9 @@ const traceOf = (trace: unknown, slash: Map<unknown, string>, tag: () => string)
 }
 const session = async (o: SessionOptions): Promise<Session> => {
   const code = [...o.commands, ...(o.applicationCommands ?? [])].map((c) => c.code ?? "").join("\n")
-  const slashDir = o.applicationCommands?.length ? mkdtempSync(join(tmpdir(), "defeat-sim-slash-")) : undefined
+  const slashDir = o.applicationCommands?.length
+    ? mkdtempSync(join(tmpdir(), `defeat-sim-${process.pid}-slash-`))
+    : undefined
   for (const [i, c] of (o.applicationCommands ?? []).entries())
     writeFileSync(join(slashDir as string, `${i}.mjs`), `export default ${JSON.stringify(c)}\n`)
   const slashFiles = new Map(
@@ -1113,6 +1133,8 @@ const session = async (o: SessionOptions): Promise<Session> => {
 
 export const createSim = async (o: { files?: { dir: string; url: string } } = {}): Promise<Sim> => {
   Object.assign(files, o.files ?? { dir: undefined, url: undefined })
+  sweepSandboxes()
+  process.once("exit", dropSandbox)
   state.mc = await startMinecraft({ favicon: false })
   useFakeDns(state.mc)
   const realFetch = globalThis.fetch
@@ -1163,6 +1185,7 @@ export const createSim = async (o: { files?: { dir: string; url: string } } = {}
       await state.mc.stop()
       resetEnv()
       globalThis.fetch = realFetch
+      process.off("exit", dropSandbox)
       process.chdir(tmpdir())
       await rm(SANDBOX, { recursive: true, force: true }).catch(() => undefined)
     },

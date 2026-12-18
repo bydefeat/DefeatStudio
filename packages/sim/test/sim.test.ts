@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { fork, spawnSync } from "node:child_process"
+import { existsSync } from "node:fs"
 import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createSim, type Session, type Sim } from "../src/index"
@@ -146,4 +148,37 @@ test("worker protocol", async () => {
   const exited = new Promise((ok) => child.on("exit", ok))
   expect((await call("stop")).result).toEqual({})
   expect(await exited).toBe(0)
+}, 30000)
+
+test("sandboxes go away with their worker, and a killed worker's are swept on the next start", async () => {
+  const worker = async () => {
+    const child = fork(join(import.meta.dir, "../dist/worker.js"), [], { execPath: "node", stdio: "ignore" })
+    await new Promise((ok) => {
+      child.once("message", ok)
+      child.send({ id: 1, method: "start", params: { root: DEFEATSCRIPT, commands: [] } })
+    })
+    const dir = join(tmpdir(), `defeat-sim-${child.pid}`)
+    expect(existsSync(dir)).toBe(true)
+    return { child, dir, gone: new Promise((ok) => child.once("exit", ok)) }
+  }
+  const left = await worker()
+  left.child.disconnect()
+  await left.gone
+  expect(existsSync(left.dir)).toBe(false)
+  const killed = await worker()
+  killed.child.kill("SIGKILL")
+  await killed.gone
+  expect(existsSync(killed.dir)).toBe(true)
+  const r = spawnSync(
+    "node",
+    [
+      "--input-type=module",
+      "-e",
+      "const { createSim } = await import(process.argv[1]); await (await createSim()).close()",
+      pathToFileURL(join(import.meta.dir, "../dist/index.js")).href,
+    ],
+    { timeout: 15000, encoding: "utf8" },
+  )
+  expect(r.status).toBe(0)
+  expect(existsSync(killed.dir)).toBe(false)
 }, 30000)

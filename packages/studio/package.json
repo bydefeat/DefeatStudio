@@ -1,6 +1,6 @@
 {
   "name": "@bydefeat/defeat.studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Visual studio for DefeatScript: message designer, flows and a Discord playground, served locally from your project.",
   "type": "module",
   "license": "LGPL-3.0-or-later",
@@ -37,7 +37,7 @@
     "build:ui": "bun run --cwd ../studio-ui build"
   },
   "dependencies": {
-    "@bydefeat/defeat.sim": "^1.0.0",
+    "@bydefeat/defeat.sim": "^1.0.1",
     "ws": "^8.18.3"
   },
   "devDependencies": {

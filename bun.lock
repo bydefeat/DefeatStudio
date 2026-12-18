@@ -32,7 +32,7 @@
     },
     "packages/sim": {
       "name": "@bydefeat/defeat.sim",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "dependencies": {
         "ws": "^8.23.3",
       },
@@ -45,9 +45,9 @@
     },
     "packages/studio": {
       "name": "@bydefeat/defeat.studio",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "dependencies": {
-        "@bydefeat/defeat.sim": "^1.0.0",
+        "@bydefeat/defeat.sim": "^1.0.1",
         "ws": "^8.18.3",
       },
       "devDependencies": {

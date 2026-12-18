@@ -224,7 +224,7 @@ describe("API", () => {
     expect(json.defeatscript).toMatch(/^\d+\.\d+\.\d+/)
     expect(json.extensions).toEqual([])
     expect(json.root).toBe(realpathSync(root))
-    expect(json.studio).toBe("1.0.0")
+    expect(json.studio).toBe(createRequire(import.meta.url)("../package.json").version)
   })
 
   test("catalog", async () => {

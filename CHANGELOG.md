@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+### @bydefeat/defeat.sim
+
+- The simulator removes its temporary folder (`defeat-sim-<pid>` in the system temp folder) when its process exits, also when Studio closes the connection. Folders left by a process that was killed are removed the next time a simulator starts.
+
+### @bydefeat/defeat.studio
+
+- Needs `@bydefeat/defeat.sim` 1.0.1, so the Playground no longer leaves temporary folders behind.
+
 ## 1.0.0
 
 First release of three packages.
