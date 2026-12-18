@@ -13,7 +13,7 @@ import {
 } from "react"
 import { CommandPalette } from "./components/command-palette"
 import { ShortcutHelp } from "./components/shortcuts"
-import { Button, cx, hasLayers, isEditable } from "./components/ui"
+import { Button, cx, hasLayers, isEditable, Kbd } from "./components/ui"
 import { startBotStore, useBotState } from "./lib/bot"
 import { useDirty } from "./lib/dirty"
 import { retryProject, startProject, useProject } from "./lib/project"
@@ -123,9 +123,7 @@ function Header({ onPalette }: { onPalette: () => void }) {
         >
           <Search className="size-3.5" />
           <span>Search</span>
-          <kbd className="ml-1 rounded border bg-panel px-1 text-[10.5px] leading-4 text-muted-foreground">
-            {MAC ? "⌘K" : "Ctrl K"}
-          </kbd>
+          <Kbd className="ml-1 bg-panel leading-4">{MAC ? "⌘K" : "Ctrl K"}</Kbd>
         </button>
         <button
           type="button"
@@ -310,7 +308,7 @@ export function App() {
     <div className="flex h-full flex-col">
       <Header onPalette={() => setPalette(true)} />
       <ConnectionBanner />
-      <main className="flex min-h-0 flex-1">
+      <main className="flex min-h-0 min-w-0 flex-1 *:min-w-0">
         <Body />
       </main>
       <CommandPalette open={palette} onClose={() => setPalette(false)} onHelp={openHelp} />

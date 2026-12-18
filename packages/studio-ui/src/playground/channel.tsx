@@ -44,6 +44,7 @@ interface ChannelProps extends ChannelActions {
   disabled?: ReactNode
   hint?: string
   history: string[]
+  draft?: { id: number; text: string }
 }
 
 const actor = (world: World, name: string) => world.users.find((u) => u.name === name) ?? world.author
@@ -125,7 +126,7 @@ function TurnView({ turn, world, actions }: { turn: Turn; world: World; actions:
 }
 
 export const Channel = memo(function Channel(props: ChannelProps) {
-  const { world, turns, user, setUser, busy, disabled, hint, history } = props
+  const { world, turns, user, setUser, busy, disabled, hint, history, draft } = props
   const [text, setText] = useState("")
   const [recall, setRecall] = useState(-1)
   const scroller = useRef<HTMLDivElement>(null)
@@ -134,6 +135,12 @@ export const Channel = memo(function Channel(props: ChannelProps) {
     () => world?.channels.find((c) => c.name === "general") ?? world?.channels.find((c) => c.type === 0),
     [world],
   )
+  useEffect(() => {
+    if (!draft) return
+    setText(draft.text)
+    setRecall(-1)
+    input.current?.focus()
+  }, [draft])
   useEffect(() => {
     const el = scroller.current
     if (el && turns.length) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
@@ -151,13 +158,13 @@ export const Channel = memo(function Channel(props: ChannelProps) {
     <div className={`${PALETTE} flex h-full min-h-0 flex-col bg-(--dc-bg) text-(--dc-text)`}>
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-(--dc-border) px-4 shadow-[0_1px_0_rgb(0_0_0/0.04)]">
         <Hash className="size-5 text-(--dc-muted)" />
-        <span className="font-semibold text-(--dc-header)">{channel?.name ?? "general"}</span>
+        <span className="shrink-0 font-semibold text-(--dc-header)">{channel?.name ?? "general"}</span>
         {world && (
           <span className="truncate border-l border-(--dc-border) pl-2 text-xs text-(--dc-muted)">
             {world.guild.name}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap">
           {world && (
             <div className="flex h-7 items-center gap-1 rounded-md pl-1.5 text-xs text-(--dc-muted) hover:bg-(--dc-chip)">
               Acting as

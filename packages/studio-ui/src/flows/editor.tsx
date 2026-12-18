@@ -23,8 +23,9 @@ import {
   X,
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { Button, cx, IconButton, type MenuItem, openContextMenu } from "../components/ui"
+import { Button, cx, hasLayers, IconButton, type MenuItem, openContextMenu } from "../components/ui"
 import { api, type CompiledFlow } from "../lib/api"
+import { runFlow } from "../lib/intent"
 import { useProject } from "../lib/project"
 import { go } from "../lib/route"
 import { load as loadKey, save as saveKey } from "../lib/storage"
@@ -353,14 +354,15 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
   const disconnect = (id: string) =>
     change((doc) => ({ ...doc, edges: doc.edges.filter((e) => e.from !== id && e.to !== id) }))
 
-  const pasteClip = async (at?: XYPosition) => {
+  const pasteClip = (at?: XYPosition, text?: string) => {
     let clip = clipboard
     try {
-      const text = await navigator.clipboard?.readText()
       const parsed = text ? (JSON.parse(text) as { defeatFlowClip?: Clip }) : undefined
       if (parsed?.defeatFlowClip?.nodes) clip = parsed.defeatFlowClip
     } catch {}
-    if (clip?.nodes.length) place(clip, at)
+    if (!clip?.nodes.length) return false
+    place(clip, at)
+    return true
   }
 
   const arrange = () => {
@@ -470,6 +472,8 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
 
   const run = async () => {
     if (live.current.state.doc !== live.current.state.clean) await save()
+    const t = live.current.doc.trigger
+    runFlow(name, t.kind === "prefix" ? `!${t.name}` : t.kind === "slash" ? `/${t.name}` : undefined)
     go("playground")
   }
 
@@ -490,7 +494,7 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
       else if (mod && k === "y") dispatch({ type: "redo" })
       else if (mod && k === "c") {
         if (!keys.current.copy()) return
-      } else if (mod && k === "v") keys.current.pasteClip()
+      } else if (mod && k === "v") return
       else if (mod && k === "d") keys.current.duplicate(live.current.selected)
       else if (mod && k === "a") setSelected(live.current.doc.nodes.map((n) => n.id))
       else if (!mod && e.key === "/") {
@@ -502,8 +506,16 @@ function EditorBody({ name, doc: loaded, onRename, current, cache, onDirty }: Ed
       } else return
       e.preventDefault()
     }
+    const pasted = (e: ClipboardEvent) => {
+      if (document.querySelector('[data-flow-dialog], [aria-modal="true"]') || editable(e.target) || hasLayers()) return
+      if (keys.current.pasteClip(undefined, e.clipboardData?.getData("text/plain"))) e.preventDefault()
+    }
     addEventListener("keydown", key)
-    return () => removeEventListener("keydown", key)
+    addEventListener("paste", pasted)
+    return () => {
+      removeEventListener("keydown", key)
+      removeEventListener("paste", pasted)
+    }
   }, [])
 
   const trigger = doc.nodes.find((n) => n.type === "trigger")

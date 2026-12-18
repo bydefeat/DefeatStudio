@@ -204,13 +204,13 @@ function Run({ run, props, initiallyOpen }: { run: TraceRun; props: TraceTreePro
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-panel/95 px-2 text-left backdrop-blur hover:bg-accent/60"
+        className="sticky top-0 z-10 flex h-8 w-full min-w-0 items-center gap-2 bg-panel/95 px-2 text-left backdrop-blur hover:bg-accent/60"
       >
         <ChevronRight
           className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
         />
         <span className={`size-1.5 shrink-0 rounded-full ${errors ? "bg-danger" : "bg-ok"}`} />
-        <span className="font-medium">{runLabel(run)}</span>
+        <span className="min-w-0 truncate font-medium">{runLabel(run)}</span>
         {props.describe?.(run)}
         <span className="text-muted-foreground tabular-nums">
           {calls} {calls === 1 ? "call" : "calls"}

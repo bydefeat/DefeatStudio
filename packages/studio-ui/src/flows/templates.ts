@@ -207,7 +207,7 @@ export const TEMPLATES: Template[] = [
         }),
       ]),
       build("shop-buy", { kind: "component", customId: "shop-buy" }, [
-        named("item", call("$selectMenuValues")),
+        named("item", call("$selectMenuValues", "0")),
         choose("$get[item]", {
           sword: [call("$let", "price", "100")],
           shield: [call("$let", "price", "80")],

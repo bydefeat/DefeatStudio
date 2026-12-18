@@ -291,9 +291,11 @@ export function Preview({ doc, dark, className }: { doc: DesignerDoc; dark?: boo
 export const PreviewPane = memo(function PreviewPane({
   doc,
   onChange,
+  copyCode = true,
 }: {
   doc: DesignerDoc
   onChange: (doc: DesignerDoc) => void
+  copyCode?: boolean
 }) {
   const [tab, setTab] = useState<"preview" | "code" | "json">("preview")
   const [theme, setTheme] = useState(() => loadChoice("designer.preview.theme", ["dark", "light"], "dark"))
@@ -395,7 +397,7 @@ export const PreviewPane = memo(function PreviewPane({
                 onClick={() => setWidth("mobile")}
               />
             </>
-          ) : (
+          ) : tab === "code" && !copyCode ? null : (
             <Button
               icon={copied === tab ? Check : Copy}
               onClick={() => copy(tab, tab === "code" ? code : json)}

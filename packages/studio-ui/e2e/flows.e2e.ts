@@ -1,5 +1,14 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -109,6 +118,15 @@ const api = async <T>(method: string, path: string, body?: unknown) => {
 
 const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `flows-${name}.png`) })
+}
+
+const until = async (fn: () => boolean | Promise<boolean>, ms = 8000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await fn()) return true
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  return false
 }
 
 const readFlow = (name: string) =>
@@ -268,12 +286,24 @@ const editor = async (page: Page) => {
   })
   check("an external edit reloads a clean flow", (await nodes(page)) === 4)
 
+  await page.evaluate(() => {
+    const w = window as unknown as { reads: number }
+    w.reads = 0
+    navigator.clipboard.readText = () => {
+      w.reads++
+      return Promise.reject(new Error("blocked"))
+    }
+  })
   await node(page, "n2").click()
   await page.keyboard.press("ControlOrMeta+c")
   await page.locator(".react-flow__pane").click({ position: { x: pane.width * 0.45, y: pane.height - 12 } })
   await page.keyboard.press("ControlOrMeta+v")
   await page.waitForTimeout(150)
   check("paste adds a copy with a new id", (await node(page, "n5").count()) === 1 && (await nodes(page)) === 5)
+  check(
+    "Ctrl+V never asks the browser for clipboard access",
+    (await page.evaluate(() => (window as unknown as { reads: number }).reads)) === 0,
+  )
   await node(page, "n5").click()
   await page.keyboard.press("Delete")
   await page.waitForTimeout(100)
@@ -317,7 +347,29 @@ const editor = async (page: Page) => {
   await item("Duplicate").click()
   await page.waitForFunction(() => location.hash === "#/flows/e2e-copy", null, { timeout: 15000 })
   check("Duplicate from the sidebar creates a copy", existsSync(join(project, "flows/e2e-copy.flow.json")))
-  await api("DELETE", "/api/flow?name=e2e-copy")
+  await page.getByRole("button", { name: /^e2e-copy/ }).click({ button: "right" })
+  await item("Rename").click()
+  await page.getByLabel("New name for e2e-copy").fill("E2E-Copy")
+  await page.getByLabel("New name for e2e-copy").press("Enter")
+  check(
+    "a case-only flow rename keeps the file",
+    await until(() => readdirSync(join(project, "flows")).includes("E2E-Copy.flow.json")),
+    readdirSync(join(project, "flows")),
+  )
+  await page
+    .getByRole("button", { name: /^e2e\b/ })
+    .first()
+    .click({ button: "right" })
+  await item("Rename").click()
+  await page.getByLabel("New name for e2e", { exact: true }).fill("e2e-COPY")
+  await page.getByLabel("New name for e2e", { exact: true }).press("Enter")
+  check(
+    "renaming onto a name that differs only in case is refused",
+    await page.getByText("That name is taken").isVisible(),
+  )
+  await page.getByLabel("New name for e2e", { exact: true }).press("Escape")
+  check("the refused rename keeps both flows", existsSync(join(project, "flows/e2e.flow.json")))
+  await api("DELETE", "/api/flow?name=E2E-Copy")
 }
 
 const gallery = async (page: Page) => {

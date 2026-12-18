@@ -1,5 +1,14 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -604,6 +613,37 @@ async function disk(page: Page) {
     await until(async () => (await hash(page)).endsWith("messages/hello-renamed.message.json")),
   )
   check("rename updates the document name", readDoc("hello-renamed").name === "hello-renamed")
+  const kept = readFileSync(file("hello-renamed"), "utf8")
+  await page.getByRole("button", { name: "New message or modal" }).click()
+  await page.getByRole("menuitem", { name: "New message" }).click()
+  const fresh = page.getByLabel("Name of the new message")
+  await fresh.fill("Hello-Renamed")
+  check(
+    "a name that differs only in case is taken",
+    (await page.locator("nav[aria-label=Messages] form").innerText()).includes("A message with this name exists"),
+  )
+  await fresh.press("Enter")
+  await pause(400)
+  await fresh.press("Escape")
+  check(
+    "creating a case-only clash keeps the existing file",
+    readFileSync(file("hello-renamed"), "utf8") === kept,
+    readdirSync(join(project, "messages")),
+  )
+  const cased = page.locator("nav[aria-label=Messages] li", { hasText: "hello-renamed" }).first()
+  await cased.hover()
+  await cased.getByRole("button", { name: "Rename hello-renamed" }).click()
+  await page.getByLabel("Rename hello-renamed").fill("Hello-Renamed")
+  await page.getByLabel("Rename hello-renamed").press("Enter")
+  check(
+    "a case-only rename keeps the file",
+    await until(() => readdirSync(join(project, "messages")).includes("Hello-Renamed.message.json")),
+    readdirSync(join(project, "messages")),
+  )
+  check(
+    "a case-only rename updates the route",
+    await until(async () => (await hash(page)).endsWith("messages/Hello-Renamed.message.json")),
+  )
   writeFileSync(
     file("outside"),
     JSON.stringify({ version: 1, kind: "message", name: "outside", message: { content: "Made by hand" } }),

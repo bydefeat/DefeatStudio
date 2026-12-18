@@ -57,15 +57,17 @@ export function editMenu(el: HTMLElement): MenuItem[] {
       label: "Paste",
       icon: ClipboardPaste,
       hint: "Ctrl+V",
-      disabled: readOnly,
+      disabled: readOnly || (!clip.granted && !clip.text),
       onSelect: () => {
+        const insert = (text: string) => {
+          restore()
+          document.execCommand("insertText", false, text)
+        }
+        if (!clip.granted) return insert(clip.text)
         navigator.clipboard
-          ?.readText()
-          .then((text) => {
-            restore()
-            document.execCommand("insertText", false, text)
-          })
-          .catch(() => restore())
+          .readText()
+          .then(insert)
+          .catch(() => insert(clip.text))
       },
     },
     { type: "separator" },
@@ -83,7 +85,35 @@ export function editMenu(el: HTMLElement): MenuItem[] {
   ]
 }
 
+const clip = { text: "", granted: false }
+
+const selectedText = () => {
+  const el = document.activeElement
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)
+    return el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
+  return getSelection()?.toString() ?? ""
+}
+
 export function installContextMenu() {
+  const remember = (e: ClipboardEvent) => {
+    const text = e.clipboardData?.getData("text/plain") || selectedText()
+    if (text) clip.text = text
+  }
+  document.addEventListener("copy", remember)
+  document.addEventListener("cut", remember)
+  document.addEventListener("paste", (e) => {
+    const text = e.clipboardData?.getData("text/plain")
+    if (text) clip.text = text
+  })
+  navigator.permissions
+    ?.query({ name: "clipboard-read" as PermissionName })
+    .then((status) => {
+      clip.granted = status.state === "granted"
+      status.onchange = () => {
+        clip.granted = status.state === "granted"
+      }
+    })
+    .catch(() => {})
   document.addEventListener("contextmenu", (e) => {
     if (e.defaultPrevented) return
     e.preventDefault()

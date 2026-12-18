@@ -407,6 +407,7 @@ export function MessageEditor({
   end,
   global,
   history,
+  copyCode,
 }: {
   doc: DesignerDoc
   onChange: (doc: DesignerDoc) => void
@@ -414,6 +415,7 @@ export function MessageEditor({
   end?: ReactNode
   global?: boolean
   history?: DocHistory<DesignerDoc>
+  copyCode?: boolean
 }) {
   const { change, undo, redo, canUndo, canRedo } = useHistory(doc, onChange, history)
   const deferred = useDeferredValue(doc)
@@ -512,7 +514,7 @@ export function MessageEditor({
             </div>
           </div>
           <SplitPane
-            stackBelow={860}
+            stackBelow={700}
             defaultSize={46}
             min={320}
             storageKey="designer.split"
@@ -531,7 +533,7 @@ export function MessageEditor({
                 <ModalBody m={doc.modal} set={(modal) => change({ ...doc, modal })} issues={issues} />
               )}
             </section>
-            <PreviewPane doc={deferred} onChange={change} />
+            <PreviewPane doc={deferred} onChange={change} copyCode={copyCode} />
           </SplitPane>
         </div>
       </IdContext>

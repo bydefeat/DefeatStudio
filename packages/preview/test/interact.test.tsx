@@ -110,3 +110,47 @@ test("selects and modals reset when their payload changes", async () => {
   expect(host.querySelector("input")?.value).toBe("Al")
   await act(() => root.unmount())
 })
+
+test("spoilers stay hidden on hover and open on click", async () => {
+  const { act } = await import("react")
+  const { createRoot } = await import("react-dom/client")
+  const { MessagePreview } = await import("../src")
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const host = document.createElement("div")
+  document.body.append(host)
+  const root = createRoot(host)
+  await act(() =>
+    root.render(
+      <MessagePreview
+        message={{
+          content: "before ||secret|| after",
+          components: [{ type: 17, spoiler: true, components: [{ type: 10, content: "boxed" }] }],
+        }}
+      />,
+    ),
+  )
+  const spoilers = () => host.querySelectorAll("[data-spoiler]")
+  expect(spoilers().length).toBe(2)
+  const text = spoilers()[0] as HTMLElement
+  expect(text.querySelector("[aria-hidden]")?.className).toContain("opacity-0")
+  expect(text.className).not.toContain("hover:bg-")
+  await act(() => {
+    text.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+  expect(spoilers().length).toBe(1)
+  await act(() => {
+    spoilers()[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  })
+  expect(spoilers().length).toBe(0)
+  expect(host.textContent).toContain("secret")
+  await act(() => root.unmount())
+  host.remove()
+})
+
+test("custom emoji have no native tooltip", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server")
+  const { MessagePreview } = await import("../src")
+  const html = renderToStaticMarkup(<MessagePreview message={{ content: "hi <:wave:112233445566778899>" }} />)
+  expect(html).toContain('alt=":wave:"')
+  expect(html).not.toContain("title=")
+})

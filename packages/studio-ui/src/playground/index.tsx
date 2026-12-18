@@ -14,6 +14,7 @@ import { CodeEditor, type CodeSpan } from "../components/code-editor"
 import { clock, lineCol, type TraceRun, TraceTree, useTraceRuns } from "../components/trace-tree"
 import { Select, toast } from "../components/ui"
 import { ApiError, api, type CheckError, type FileInfo, type SimReplies } from "../lib/api"
+import { consume, useIntent } from "../lib/intent"
 import { useProject } from "../lib/project"
 import { load, save } from "../lib/storage"
 import { useServer } from "../lib/ws"
@@ -117,6 +118,8 @@ export function Playground() {
   const [sources, setSources] = useState<Record<string, string>>({})
   const [changed, setChanged] = useState(false)
   const [history, setHistory] = useState<string[]>([])
+  const [draft, setDraft] = useState<{ id: number; text: string }>()
+  const intent = useIntent()
   const [panel, resize] = useSplit("panel", 280)
   const trace = useTraceRuns()
   const epoch = useRef(0)
@@ -146,18 +149,25 @@ export function Playground() {
   }, [])
 
   const listing = useRef(0)
-  const loadFiles = useCallback(async () => {
+  const listed = useRef<Promise<void> | null>(null)
+  const loadFiles = useCallback(() => {
     const id = ++listing.current
-    const list = (await api.files().catch(() => [] as FileInfo[])).filter((f) => isProjectFile(f.path))
-    if (id !== listing.current) return
-    const next = list.map((f) => `${f.path}@${f.mtime}`).join("|")
-    if (signature.current !== null && signature.current !== next && latest.current.session) setChanged(true)
-    signature.current = next
-    setFiles(list)
-    const ds = list.filter((f) => f.path.endsWith(".ds"))
-    const contents = await Promise.all(ds.map((f) => api.read(f.path).catch(() => "")))
-    if (id !== listing.current) return
-    setSources(Object.fromEntries(ds.map((f, i) => [commandName(f.path), (contents[i] ?? "").trimEnd()])))
+    const p = (async () => {
+      const list = (await api.files().catch(() => [] as FileInfo[])).filter((f) => isProjectFile(f.path))
+      if (id !== listing.current) return
+      const next = list.map((f) => `${f.path}@${f.mtime}`).join("|")
+      if (signature.current !== null && signature.current !== next && latest.current.session) setChanged(true)
+      signature.current = next
+      setFiles(list)
+      const ds = list.filter((f) => f.path.endsWith(".ds"))
+      const contents = await Promise.all(ds.map((f) => api.read(f.path).catch(() => "")))
+      if (id !== listing.current) return
+      setSources(Object.fromEntries(ds.map((f, i) => [commandName(f.path), (contents[i] ?? "").trimEnd()])))
+    })().finally(() => {
+      if (listed.current === p) listed.current = null
+    })
+    listed.current = p
+    return p
   }, [])
 
   const start = useCallback(
@@ -209,6 +219,21 @@ export function Playground() {
     void loadFiles()
   }, [loadFiles])
 
+  const handled = useRef(0)
+  useEffect(() => {
+    if (intent?.type !== "run-flow" || handled.current === intent.id) return
+    handled.current = intent.id
+    consume(intent.id)
+    void (async () => {
+      if (booting.current) await booting.current
+      else {
+        await loadFiles()
+        if (!(await start(`Project reloaded to run the ${intent.flow} flow`))) return
+      }
+      if (intent.input) setDraft({ id: intent.id, text: intent.input })
+    })()
+  }, [intent, loadFiles, start])
+
   const refresh = useRef<ReturnType<typeof setTimeout>>(undefined)
   useServer((m) => {
     if (m.type === "sim-trace") trace.push(m.event, String(epoch.current))
@@ -255,6 +280,7 @@ export function Playground() {
       setBusy(true)
       try {
         if (booting.current) await booting.current
+        if (listed.current) await listed.current
         const { session, code, name, type, changed } = latest.current
         const stale = !session || session.code !== code || session.name !== name || session.type !== type
         if (
@@ -416,10 +442,12 @@ export function Playground() {
 
   const describe = useCallback(
     (r: TraceRun) => {
-      const file = isAdhoc(r)
-        ? "editor"
-        : files.find((f) => commandName(f.path) === r.command && !f.path.startsWith("flows/"))?.path
-      return file ? <span className="truncate text-xs text-muted-foreground">{file}</span> : null
+      const file = isAdhoc(r) ? "editor" : (r.file ?? files.find((f) => commandName(f.path) === r.command)?.path)
+      return file ? (
+        <span className="min-w-0 truncate text-xs text-muted-foreground" data-run-file={file}>
+          {file}
+        </span>
+      ) : null
     },
     [isAdhoc, files],
   )
@@ -461,7 +489,7 @@ export function Playground() {
   const flowFiles = files.filter((f) => f.path.startsWith("flows/"))
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row">
       <section className="flex min-h-0 min-w-0 flex-1 flex-col border-b lg:border-r lg:border-b-0">
         <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-panel px-3">
           <Select
@@ -506,9 +534,12 @@ export function Playground() {
               changed ? "bg-brand/10 text-brand" : "text-muted-foreground hover:text-foreground"
             }`}
             data-tip="Load the project's commands and flows again, with the code in the editor"
+            aria-label={changed ? "Files changed, reload project" : "Reload project"}
           >
             <RefreshCw className={`size-3.5 ${starting ? "animate-spin" : ""}`} />
-            {changed ? "Files changed, reload project" : "Reload project"}
+            <span className={changed ? undefined : "hidden xl:inline"}>
+              {changed ? "Files changed, reload project" : "Reload project"}
+            </span>
           </button>
         </div>
 
@@ -668,6 +699,7 @@ export function Playground() {
           disabled={installed ? undefined : <Install />}
           hint={hint}
           history={history}
+          draft={draft}
           {...actions}
         />
       </section>

@@ -219,7 +219,7 @@ function Panel({ onClose, onHelp }: { onClose: () => void; onHelp: () => void })
           aria-label="Command palette"
           data-command-palette
           className={cx(
-            "ui-pop relative flex h-fit max-h-[min(520px,72vh)] w-full max-w-[580px] flex-col overflow-hidden rounded-xl",
+            "ui-rise relative flex h-fit max-h-[min(520px,72vh)] w-full max-w-[580px] flex-col overflow-hidden rounded-xl",
             surface,
           )}
         >

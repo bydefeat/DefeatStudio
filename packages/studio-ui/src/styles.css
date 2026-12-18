@@ -79,6 +79,12 @@ body {
   }
 }
 
+@keyframes ui-rise {
+  from {
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
 @keyframes ui-fade {
   from {
     opacity: 0;
@@ -94,6 +100,10 @@ body {
 
 .ui-pop {
   animation: ui-pop 110ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+.ui-rise {
+  animation: ui-rise 120ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
 .ui-pop[data-side="bottom"] {
@@ -123,6 +133,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .ui-pop,
+  .ui-rise,
   .ui-fade,
   .ui-tip,
   .ui-toast {

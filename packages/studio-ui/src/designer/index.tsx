@@ -61,10 +61,13 @@ const isDirty = (d?: Draft) => {
   return v
 }
 
+const clash = (taken: string[], name: string, self?: string) =>
+  taken.some((p) => p !== self && p.toLowerCase() === docPath(name).toLowerCase())
+
 const unique = (name: string, taken: string[]) => {
-  if (!taken.includes(docPath(name))) return name
+  if (!clash(taken, name)) return name
   let n = 2
-  while (taken.includes(docPath(`${name}-${n}`))) n++
+  while (clash(taken, `${name}-${n}`)) n++
   return `${name}-${n}`
 }
 
@@ -87,7 +90,7 @@ function NameForm({
     ? undefined
     : !validName(trimmed)
       ? "Use letters, digits, spaces, dots, - and _"
-      : trimmed !== initial && taken.includes(docPath(trimmed))
+      : clash(taken, trimmed, docPath(initial))
         ? "A message with this name exists"
         : undefined
   const submit = (e: FormEvent) => {
@@ -441,6 +444,7 @@ export function Designer({ file }: { file?: string }) {
     if (m.type !== "file" || !m.path.startsWith("messages/")) return
     clearTimeout(timer.current)
     timer.current = setTimeout(() => refresh().catch(() => {}), 120)
+    if (m.kind === "delete" && busy.current.has(m.path)) return
     const d = draftsRef.current[m.path]
     if (m.path !== pathRef.current) {
       if (d && !isDirty(d))
@@ -597,8 +601,16 @@ export function Designer({ file }: { file?: string }) {
     busy.current.add(from)
     busy.current.add(to)
     try {
-      await write(to, content)
-      await api.remove(from)
+      if (from.toLowerCase() === to.toLowerCase()) {
+        await api.remove(from)
+        await write(to, content).catch(async (e) => {
+          await write(from, stringify(doc)).catch(() => {})
+          throw e
+        })
+      } else {
+        await write(to, content)
+        await api.remove(from)
+      }
     } finally {
       busy.current.delete(from)
       busy.current.delete(to)
@@ -618,7 +630,12 @@ export function Designer({ file }: { file?: string }) {
   }
 
   const remove = async (p: string) => {
-    await api.remove(p)
+    busy.current.add(p)
+    try {
+      await api.remove(p)
+    } finally {
+      busy.current.delete(p)
+    }
     histories.current.delete(p)
     setDrafts((all) => {
       const out = { ...all }
@@ -703,6 +720,7 @@ export function Designer({ file }: { file?: string }) {
             onChange={change}
             history={historyOf(path)}
             global
+            copyCode={false}
             start={
               <div className="mr-2 flex min-w-0 items-center gap-1.5">
                 <span className="truncate text-[13px] font-semibold">{docName(path)}</span>

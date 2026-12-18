@@ -49,7 +49,6 @@ export function Emoji({ emoji: { id, name, animated } }: { emoji: EmojiData }) {
     <img
       src={`https://cdn.discordapp.com/emojis/${id}.${animated ? "gif" : "webp"}?size=48`}
       alt={`:${name}:`}
-      title={`:${name}:`}
       onError={() => setBroken(true)}
       className="inline-block size-[1.375em] object-contain align-[-0.3em]"
     />
@@ -57,13 +56,24 @@ export function Emoji({ emoji: { id, name, animated } }: { emoji: EmojiData }) {
 }
 
 function Spoiler({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState(false)
+  if (shown) return <span className="rounded-[4px] bg-(--dc-spoiler-open)">{children}</span>
   return (
-    <span
-      tabIndex={0}
-      className="group/spoiler rounded-[4px] bg-(--dc-spoiler) outline-none hover:bg-(--dc-spoiler-open) focus:bg-(--dc-spoiler-open)"
+    <button
+      type="button"
+      aria-label="Spoiler"
+      data-spoiler
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        setShown(true)
+      }}
+      className="inline cursor-pointer rounded-[4px] border-0 bg-(--dc-spoiler) p-0 text-left [font:inherit] align-baseline outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-[#5865f2]"
     >
-      <span className="opacity-0 group-hover/spoiler:opacity-100 group-focus/spoiler:opacity-100">{children}</span>
-    </span>
+      <span aria-hidden className="pointer-events-none opacity-0">
+        {children}
+      </span>
+    </button>
   )
 }
 

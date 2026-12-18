@@ -116,7 +116,7 @@ export function Flows({ file }: { file?: string }) {
     onDirty(n, false)
   }
 
-  const taken = () => new Set((entries ?? []).map((e) => e.name))
+  const taken = () => new Set((entries ?? []).map((e) => e.name.toLowerCase()))
 
   const create = async (docs: FlowDoc[]) => {
     for (const d of docs) {
@@ -129,10 +129,19 @@ export function Flows({ file }: { file?: string }) {
 
   const rename = async (doc: FlowDoc, from: string, to: string) => {
     if (from === to) return undefined
-    if (taken().has(to)) return "A flow with this name already exists"
+    const caseOnly = from.toLowerCase() === to.toLowerCase()
+    if (!caseOnly && taken().has(to.toLowerCase())) return "A flow with this name already exists"
     try {
-      await api.saveFlow({ ...doc, name: to })
-      await api.deleteFlow(from)
+      if (caseOnly) {
+        await api.deleteFlow(from)
+        await api.saveFlow({ ...doc, name: to }).catch(async (e) => {
+          await api.saveFlow(doc).catch(() => {})
+          throw e
+        })
+      } else {
+        await api.saveFlow({ ...doc, name: to })
+        await api.deleteFlow(from)
+      }
     } catch (e) {
       return (e as Error).message
     }
@@ -149,7 +158,7 @@ export function Flows({ file }: { file?: string }) {
     const names = taken()
     const docs = t.flows.map((f) => {
       const n = uniqueName(f.name, names)
-      names.add(n)
+      names.add(n.toLowerCase())
       return { ...f, name: n }
     })
     try {

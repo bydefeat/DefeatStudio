@@ -350,10 +350,23 @@ const native = async (page: Page) => {
         'input[type="checkbox"], input[type="radio"], input[type="color"], input[type="date"], input[type="range"], input[type="file"]',
       ).length,
       monospace: document.querySelectorAll(".font-mono").length,
+      monoFont: [...document.querySelectorAll<HTMLElement>("body *")]
+        .filter(
+          (e) =>
+            !e.closest(".cm-editor") &&
+            !(e.closest("pre, code") && e.closest('[class*="--dc-bg"]')) &&
+            /mono|consolas|courier|menlo/i.test(getComputedStyle(e).fontFamily),
+        )
+        .map((e) => e.outerHTML.slice(0, 120)),
     }))
     check(
-      `${t}: no title tooltips, selects or native inputs`,
-      !found.title.length && !found.svgTitle.length && !found.select && !found.native && !found.monospace,
+      `${t}: no title tooltips, selects, native inputs or monospace fonts`,
+      !found.title.length &&
+        !found.svgTitle.length &&
+        !found.select &&
+        !found.native &&
+        !found.monospace &&
+        !found.monoFont.length,
       found,
     )
   }
@@ -364,6 +377,98 @@ const native = async (page: Page) => {
     )
   })
   check("right click never opens the browser menu", cancelled)
+  await page.locator('[data-tab="playground"]').click()
+  await page.evaluate(() => {
+    const w = window as unknown as { reads: number }
+    w.reads = 0
+    navigator.clipboard.readText = () => {
+      w.reads++
+      return Promise.reject(new Error("blocked"))
+    }
+  })
+  const box = page.getByRole("textbox", { name: "Message" })
+  await box.fill("copied in studio")
+  await box.selectText()
+  await box.click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Copy" }).click()
+  await box.fill("")
+  await box.click({ button: "right" })
+  await page.getByRole("menuitem", { name: "Paste" }).click()
+  check(
+    "the edit menu pastes what was copied in Studio without asking for clipboard access",
+    (await box.inputValue()) === "copied in studio" &&
+      (await page.evaluate(() => (window as unknown as { reads: number }).reads)) === 0,
+    await box.inputValue(),
+  )
+  await box.fill("")
+}
+
+const layout = async (page: Page) => {
+  console.log("Layout")
+  await page.goto(`${page.url().split("#")[0]}#/designer/messages/fast.message.json`)
+  const pane = page.locator('aside[aria-label="Preview and output"]')
+  await pane.getByRole("tab", { name: "Code" }).click()
+  check(
+    "the Code tab shows one Copy code button",
+    (await page.getByRole("button", { name: "Copy code" }).count()) === 1,
+    await page.getByRole("button", { name: "Copy code" }).count(),
+  )
+  await pane.getByRole("tab", { name: "Preview" }).click()
+  await page.keyboard.press("ControlOrMeta+k")
+  const solid = await page.evaluate(() => {
+    const panel = document.querySelector("[data-command-palette]") as HTMLElement
+    const fades = panel
+      .getAnimations()
+      .some((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => "opacity" in k))
+    const probe = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D
+    probe.fillStyle = getComputedStyle(panel).backgroundColor
+    probe.fillRect(0, 0, 1, 1)
+    return { fades, alpha: probe.getImageData(0, 0, 1, 1).data[3], opacity: getComputedStyle(panel).opacity }
+  })
+  check(
+    "the command palette panel is opaque from the first frame",
+    !solid.fades && solid.alpha === 255 && solid.opacity === "1",
+    solid,
+  )
+  await page.keyboard.press("Escape")
+  for (const [width, height] of [
+    [1024, 700],
+    [1280, 720],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    for (const t of ["designer", "flows", "playground", "bot"]) {
+      await page.locator(`[data-tab="${t}"]`).click()
+      await pause(500)
+      const fit = await page.evaluate(() => ({
+        width: document.documentElement.scrollWidth,
+        height: document.documentElement.scrollHeight,
+        innerWidth,
+        innerHeight,
+      }))
+      check(
+        `${t} at ${width}x${height} never overflows the page`,
+        fit.width <= fit.innerWidth && fit.height <= fit.innerHeight,
+        fit,
+      )
+      if (t === "designer") {
+        const text = pane.getByText("Fast message body")
+        const box = await text.boundingBox()
+        check(
+          `the designer preview shows the message at ${width}x${height}`,
+          (await text.isVisible()) && !!box && box.y + box.height <= height && box.x + box.width <= width,
+          box,
+        )
+        const stage = await pane.locator(".dc-light, .dc-dark").first().boundingBox()
+        check(
+          `the designer preview has room at ${width}x${height}`,
+          (stage?.width ?? 0) >= 340 && (stage?.height ?? 0) >= 300,
+          stage,
+        )
+        await shot(page, `designer-${width}x${height}`)
+      }
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
 }
 
 const perf = async (browser: Browser, url: string) => {
@@ -540,11 +645,31 @@ const main = async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const page = await context.newPage()
     const errors: string[] = []
+    const logged: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
+    page.on("console", (m) => {
+      if (m.type() === "error") logged.push(m.text())
+    })
+    page.on("response", (r) => {
+      if (r.status() >= 400) logged.push(`${r.status()} ${r.url()}`)
+    })
     await page.goto(url)
     await page.locator('nav[aria-label="Messages"] a').first().waitFor({ timeout: 30000 })
+    await page.waitForLoadState("networkidle")
+    check("first load logs no console errors or failed requests", logged.length === 0, logged)
+    const icon = await page.evaluate(async () => {
+      const href = document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href
+      if (!href) return null
+      const r = await fetch(href)
+      return { status: r.status, type: r.headers.get("content-type"), svg: (await r.text()).startsWith("<svg") }
+    })
+    check(
+      "the favicon is an svg served with its content type",
+      icon?.status === 200 && icon.type === "image/svg+xml" && icon.svg,
+      icon,
+    )
     const only = process.env.E2E_ONLY?.split(",")
-    for (const step of [palette, help, race, unsaved, routes, native, looks]) {
+    for (const step of [palette, help, race, unsaved, routes, native, layout, looks]) {
       if (only && !only.includes(step.name)) continue
       try {
         await step(page)

@@ -23,9 +23,9 @@ export interface Entry {
 }
 
 export const uniqueName = (base: string, taken: Set<string>) => {
-  if (!taken.has(base)) return base
+  if (!taken.has(base.toLowerCase())) return base
   let i = 2
-  while (taken.has(`${base}-${i}`)) i++
+  while (taken.has(`${base}-${i}`.toLowerCase())) i++
   return `${base}-${i}`
 }
 
@@ -67,7 +67,7 @@ function NewFlow({
             onSubmit={(e) => {
               e.preventDefault()
               if (!FLOW_NAME.test(name)) return setError("Use 1-64 letters, digits, - or _")
-              if (taken.has(name)) return setError("A flow with this name already exists")
+              if (taken.has(name.toLowerCase())) return setError("A flow with this name already exists")
               if (submitting) return
               setSubmitting(true)
               onCreate(kind, name)
@@ -187,7 +187,8 @@ function Row({
           e.preventDefault()
           if (draft === entry.name) return setMode(undefined)
           if (!FLOW_NAME.test(draft)) return setError("Use 1-64 letters, digits, - or _")
-          if (taken.has(draft)) return setError("That name is taken")
+          if (draft.toLowerCase() !== entry.name.toLowerCase() && taken.has(draft.toLowerCase()))
+            return setError("That name is taken")
           onRename(draft).then((err) => (err ? setError(err) : setMode(undefined)))
         }}
       >
@@ -284,7 +285,7 @@ export function Sidebar({
   onDuplicate: (name: string) => void
   onDelete: (name: string) => Promise<void>
 }) {
-  const taken = new Set((entries ?? []).map((e) => e.name))
+  const taken = new Set((entries ?? []).map((e) => e.name.toLowerCase()))
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r bg-panel" aria-label="Flows">
       <div className="flex h-11 shrink-0 items-center justify-between border-b pr-2 pl-3">

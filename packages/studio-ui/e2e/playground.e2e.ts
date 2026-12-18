@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { chromium, type Page } from "playwright"
+import { TEMPLATES } from "../src/flows/templates"
 
 const UI_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const REPO = resolve(UI_DIR, "../..")
@@ -127,6 +128,15 @@ const killTree = (child?: ChildProcess) => {
   if (!child?.pid || child.exitCode !== null) return
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" })
   else child.kill("SIGTERM")
+}
+
+const until = async (fn: () => boolean | Promise<boolean>, ms = 8000) => {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await fn()) return true
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  return false
 }
 
 const ACTION = /\/api\/sim\/(say|slash|click|pick|submit|event)$/
@@ -350,6 +360,200 @@ const playground = async (page: Page) => {
   check("trace clear", (await page.locator("[data-run]").count()) === 0)
 }
 
+const templates = async (page: Page) => {
+  console.log("Templates in the Playground")
+  await page.evaluate(() => {
+    location.hash = "#/flows"
+  })
+  await page.getByRole("button", { name: "Templates", exact: true }).click()
+  await page.getByRole("dialog", { name: "Flow templates" }).getByRole("button", { name: /^Shop/ }).click()
+  await page.waitForFunction(() => location.hash === "#/flows/shop", null, { timeout: 15000 })
+  await page.getByRole("button", { name: "Run in Playground" }).click()
+  await page.waitForFunction(() => location.hash === "#/playground")
+  const composer = page.getByRole("textbox", { name: "Message", exact: true })
+  check(
+    "Run in Playground prefills the flow's command",
+    await until(async () => (await composer.inputValue()) === "/shop", 15000),
+    await composer.inputValue(),
+  )
+  const chips = await page.locator("[data-commands] ~ span").count()
+  check(
+    "Run in Playground loads the new flows into the session",
+    (await page.locator("[data-commands]").getAttribute("data-commands")) === String(chips),
+    { commands: await page.locator("[data-commands]").innerText(), chips },
+  )
+  check(
+    "no reload is needed after Run in Playground",
+    !(await page.getByRole("button", { name: /Files changed/ }).count()),
+  )
+  const shop = await act(page, () => composer.press("Enter"))
+  check("/shop replies with the shop", JSON.stringify(shop).includes('"title":"Shop"'), shop)
+  const select = lastTurn(page).locator(".dc-box").first()
+  await select.click()
+  const menu = page.locator('[role="listbox"]').last()
+  await menu.waitFor()
+  const room = await page.evaluate(() => {
+    const list = document.querySelectorAll('[role="listbox"]')
+    const box = list[list.length - 1]?.getBoundingClientRect()
+    const input = document.querySelector('textarea[aria-label="Message"]')?.getBoundingClientRect()
+    return box && input ? { bottom: box.bottom, top: box.top, composer: input.top } : null
+  })
+  check(
+    "a select menu near the composer opens upward and stays visible",
+    !!room && room.bottom <= room.composer && room.top >= 0,
+    room,
+  )
+  check("select options show their emoji and description", (await menu.innerText()).includes("100 coins"))
+  const bought = await act(page, () => menu.getByRole("option", { name: /Sword/ }).click())
+  check(
+    "buying the sword charges its price",
+    JSON.stringify(bought).includes("You bought a **sword** for 100 coins. 150 coins left."),
+    bought,
+  )
+  const size = await page.evaluate(() => ({
+    width: document.documentElement.scrollWidth,
+    inner: innerWidth,
+    chat: document.querySelector('textarea[aria-label="Message"]')?.getBoundingClientRect().right ?? 0,
+  }))
+  check(
+    "long trace rows never widen the page",
+    size.width <= size.inner && size.chat <= size.inner && size.chat > 0,
+    size,
+  )
+  await shot(page, "shop")
+  await page.getByRole("tab", { name: /^Trace/ }).click()
+  check(
+    "a slash flow's trace names its flow file",
+    await until(async () => (await page.locator('[data-run-file="flows/shop.flow.json"]').count()) > 0),
+    await page.locator("[data-run-file]").allInnerTexts(),
+  )
+  check(
+    "a component flow's trace names its flow file",
+    (await page.locator('[data-run-file="flows/shop-buy.flow.json"]').count()) > 0,
+  )
+
+  const api = (path: string, body?: unknown) =>
+    page.evaluate(
+      async ([p, b]) => {
+        const r = await fetch(p as string, {
+          method: b === undefined ? "DELETE" : "POST",
+          headers: { "content-type": "application/json" },
+          body: b === undefined ? undefined : JSON.stringify(b),
+        })
+        return (await r.json()) as { replies?: Reply[]; error?: string }
+      },
+      [path, body] as const,
+    )
+  for (const t of TEMPLATES)
+    for (const flow of t.flows) {
+      const saved = await page.evaluate(
+        (f) =>
+          fetch("/api/flow", { method: "PUT", headers: { "content-type": "application/json" }, body: f }).then((r) =>
+            r.json(),
+          ),
+        JSON.stringify({ flow }),
+      )
+      check(`${t.id}: ${flow.name} saves with no problems`, saved.errors?.length === 0, saved.error ?? saved.errors)
+    }
+  await api("/api/sim/start", {})
+  type Step = [string, Record<string, unknown>, string | RegExp | null]
+  const SCENARIOS: Record<string, Step[]> = {
+    welcome: [
+      [
+        "event",
+        { name: "guildMemberAdd" },
+        /Welcome <@\d+>!.*"title":"Welcome to [^"]+".*Glad to have you here, \*\*\w+\*\*\. You are member number \d+\./,
+      ],
+    ],
+    ticket: [
+      ["say", { text: "!ticket" }, '"custom_id":"ticket-open"'],
+      ["click", { target: "ticket-open" }, '"custom_id":"ticket-form"'],
+      [
+        "submit",
+        { values: { topic: "My bot is offline" }, customId: "ticket-form" },
+        /opened this ticket: My bot is offline","channel":"ticket-alice".*Your ticket is open: <#\d+>/,
+      ],
+    ],
+    leveling: [
+      ["say", { text: "!rank" }, /"title":"Level 0".*\*\*10\*\* XP, 90 XP to the next level/],
+      ...Array.from(
+        { length: 9 },
+        (_, i): Step => ["say", { text: `hello ${i}` }, i === 8 ? "reached level **1**" : null],
+      ),
+      ["say", { text: "!rank" }, /"title":"Level 1".*\*\*110\*\* XP, 90 XP to the next level/],
+    ],
+    shop: [
+      ["slash", { input: "/shop" }, "You have **250** coins."],
+      ["pick", { customId: "shop-buy", values: ["sword"] }, "You bought a **sword** for 100 coins. 150 coins left."],
+      ["pick", { customId: "shop-buy", values: ["shield"] }, "You bought a **shield** for 80 coins. 70 coins left."],
+      ["pick", { customId: "shop-buy", values: ["potion"] }, "You bought a **potion** for 20 coins. 50 coins left."],
+      ["pick", { customId: "shop-buy", values: ["sword"] }, "You need 100 coins for that, you have 50."],
+      ["slash", { input: "/shop" }, "You have **50** coins."],
+    ],
+    poll: [
+      ["say", { text: "!poll" }, "Usage: `!poll <question>`"],
+      [
+        "say",
+        { text: "!poll Pizza tonight?" },
+        /Poll by \*\*alice\*\*.*"question":\{"text":"Pizza tonight\?"\}.*"Yes".*"No"/,
+      ],
+    ],
+    verification: [
+      ["say", { text: "!verify-setup" }, "Verify yourself"],
+      ["click", { target: "verify", user: "dana" }, "You are verified, welcome in!"],
+      ["click", { target: "verify", user: "dana" }, "You are already verified."],
+    ],
+    moderation: [
+      ["slash", { input: "/kick user:@charlie reason:spam", user: "bob" }, "You need the Kick Members permission."],
+      ["slash", { input: "/kick user:@alice" }, "You cannot kick yourself."],
+      ["slash", { input: "/kick user:@charlie reason:spam" }, /"title":"Member kicked".*was kicked by.*"value":"spam"/],
+    ],
+    "reaction-roles": [
+      ["say", { text: "!reaction-roles" }, /"title":"Pick your roles".*"reactions":\["✅","🎮"\]/],
+      ["event", { name: "messageReactionAdd" }, /<@\d+> now has the Member role\./],
+    ],
+    giveaway: [
+      ["say", { text: "!gend" }, "Nobody entered the giveaway."],
+      ["say", { text: "!giveaway Nitro" }, "Giveaway: Nitro"],
+      ["click", { target: "giveaway-enter" }, "You are in! Good luck."],
+      ["click", { target: "giveaway-enter" }, "You already entered."],
+      ["say", { text: "!gend" }, /Drawing in 3….*Drawing in 2….*Drawing in 1….*won \*\*Nitro\*\*!/],
+    ],
+    suggestion: [
+      ["say", { text: "!suggest" }, "Usage: `!suggest <idea>`"],
+      [
+        "say",
+        { text: "!suggest Add a music channel" },
+        /"title":"New suggestion","description":"Add a music channel".*"reactions":\["👍","👎"\]/,
+      ],
+    ],
+  }
+  for (const t of TEMPLATES) {
+    const steps = SCENARIOS[t.id]
+    check(`${t.id}: has a scenario`, !!steps)
+    await api("/api/sim/reset", {})
+    let seen = 0
+    for (const [action, body, want] of steps ?? []) {
+      let r = await api(`/api/sim/${action}`, body)
+      const done = () => {
+        const fresh = JSON.stringify((r.replies ?? []).slice(seen))
+        return !want || (typeof want === "string" ? fresh.includes(want) : want.test(fresh))
+      }
+      for (let tick = 0; !done() && tick < 12; tick++) {
+        await new Promise((ok) => setTimeout(ok, 400))
+        r = await api("/api/sim/event", { name: "shardResume" })
+      }
+      const ok = done()
+      const fresh = (r.replies ?? []).slice(seen)
+      seen = r.replies?.length ?? seen
+      if (want) check(`${t.id}: ${action} ${JSON.stringify(body)}`, ok, r.error ?? fresh)
+    }
+  }
+  for (const t of TEMPLATES) for (const flow of t.flows) await api(`/api/flow?name=${flow.name}`)
+  await api("/api/sim/stop", {})
+  await page.getByRole("button", { name: "Clear", exact: true }).first().click()
+}
+
 const bot = async (page: Page) => {
   console.log("Bot")
   await page.goto(page.url().replace(/#.*$/, "#/bot"))
@@ -396,6 +600,7 @@ try {
   page.on("pageerror", (e) => check(`no page error: ${e.message}`, false))
   await page.goto(`${started.url}#/playground`)
   await playground(page)
+  await templates(page)
   await bot(page)
   killTree(server)
   await new Promise((r) => setTimeout(r, 800))

@@ -12,7 +12,7 @@ import {
   Upload,
   X,
 } from "lucide-react"
-import { createContext, type ReactNode, use, useId, useState } from "react"
+import { createContext, type ReactNode, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import {
   Act,
   channelName,
@@ -88,6 +88,8 @@ function Img({
 }) {
   const files = use(Files)
   const { asset } = usePreview()
+  const [shown, setShown] = useState(false)
+  const hidden = spoiler && !shown
   const name = media.url.startsWith("attachment://") ? media.url.slice(13) : undefined
   const file = name ? files.find((f) => f.name === name) : undefined
   const img = (
@@ -97,18 +99,25 @@ function Img({
       width={media.width ?? file?.width}
       height={media.height ?? file?.height}
       loading="lazy"
-      className={`${className} ${spoiler ? "blur-2xl transition group-hover/media:blur-none" : ""}`}
+      className={`${className} ${hidden ? "blur-2xl" : ""}`}
     />
   )
   if (!spoiler) return img
   return (
-    <span
-      className={`group/media relative block overflow-hidden rounded-lg ${fill ? "size-full" : "w-fit max-w-full"}`}
-    >
+    <span className={`relative block overflow-hidden rounded-lg ${fill ? "size-full" : "w-fit max-w-full"}`}>
       {img}
-      <span className="absolute inset-0 m-auto h-fit w-fit rounded-full bg-black/60 px-3 py-1 text-[0.9375rem] font-semibold tracking-wide text-white group-hover/media:hidden">
-        SPOILER
-      </span>
+      {hidden && (
+        <button
+          type="button"
+          data-spoiler
+          onClick={() => setShown(true)}
+          className="absolute inset-0 grid cursor-pointer place-items-center bg-black/10 hover:bg-transparent"
+        >
+          <span className="rounded-full bg-black/60 px-3 py-1 text-[0.9375rem] font-semibold tracking-wide text-white">
+            SPOILER
+          </span>
+        </button>
+      )}
     </span>
   )
 }
@@ -329,7 +338,10 @@ const mentionName = (world: World, { id, type }: { id: string; type: string }) =
       ? `#${channelName(world, id)}`
       : `@${userName(world, id)}`
 
-function choices(c: DiscordComponent, world: World) {
+function choices(
+  c: DiscordComponent,
+  world: World,
+): { value: string; label: string; description?: string; emoji?: DiscordComponent["emoji"] }[] {
   const users = [world.author, world.bot, ...world.users].map((u) => ({
     value: u.id,
     label: `@${u.displayName ?? u.name}`,
@@ -340,7 +352,12 @@ function choices(c: DiscordComponent, world: World) {
   if (c.type === 6) return roles
   if (c.type === 7) return [...users, ...roles]
   if (c.type === 8) return channels
-  return (c.options ?? []).map((o) => ({ value: o.value ?? o.label, label: o.label }))
+  return (c.options ?? []).map((o) => ({
+    value: o.value ?? o.label,
+    label: o.label,
+    description: o.description,
+    emoji: o.emoji,
+  }))
 }
 
 const selected = (c: DiscordComponent) => [
@@ -380,6 +397,47 @@ function Select({ c, field: label }: { c: DiscordComponent; field?: Field }) {
     if (open && multi) commit(values)
     setOpen(!open)
   }
+  const wrap = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [up, setUp] = useState(false)
+  const close = useRef(toggle)
+  close.current = toggle
+  useLayoutEffect(() => {
+    const box = wrap.current
+    const list = menu.current
+    if (!open || !box || !list) return setUp(false)
+    const rect = box.getBoundingClientRect()
+    let top = 0
+    let bottom = innerHeight
+    for (let p = box.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === "visible") continue
+      const r = p.getBoundingClientRect()
+      top = Math.max(top, r.top)
+      bottom = Math.min(bottom, r.bottom)
+    }
+    const below = bottom - rect.bottom
+    const flip = below < list.offsetHeight + 8 && rect.top - top > below
+    setUp(flip)
+    requestAnimationFrame(() => list.scrollIntoView?.({ block: "nearest" }))
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !wrap.current?.contains(e.target)) close.current()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      e.stopPropagation()
+      close.current()
+    }
+    document.addEventListener("pointerdown", outside)
+    wrap.current?.addEventListener("keydown", key)
+    const el = wrap.current
+    return () => {
+      document.removeEventListener("pointerdown", outside)
+      el?.removeEventListener("keydown", key)
+    }
+  }, [open])
   const live = !c.disabled && (field || (onSelect && reply))
   const box = (
     <Box muted={!values.length} onClick={live ? toggle : undefined} field={label} open={open}>
@@ -393,13 +451,15 @@ function Select({ c, field: label }: { c: DiscordComponent; field?: Field }) {
   )
   if (!live) return box
   return (
-    <div className={`relative w-full ${field ? "" : "max-w-[min(100%,400px)]"}`}>
+    <div ref={wrap} className={`relative w-full ${field ? "" : "max-w-[min(100%,400px)]"}`}>
       {box}
       {open && (
         <div
+          ref={menu}
           role="listbox"
           aria-multiselectable={multi}
-          className="absolute inset-x-0 top-full z-10 mt-1 grid max-h-60 overflow-y-auto rounded-[4px] border border-(--dc-border) bg-(--dc-embed) p-1 shadow-lg"
+          data-side={up ? "top" : "bottom"}
+          className={`absolute inset-x-0 z-10 ${up ? "bottom-full mb-1" : "top-full mt-1"} grid max-h-60 overflow-y-auto rounded-[4px] border border-(--dc-border) bg-(--dc-embed) p-1 shadow-lg`}
         >
           {list.map((o) => (
             <button
@@ -410,12 +470,46 @@ function Select({ c, field: label }: { c: DiscordComponent; field?: Field }) {
               onClick={() => pick(o.value)}
               className="flex cursor-pointer items-center justify-between gap-2 rounded-[4px] px-2 py-1.5 text-left text-(--dc-header) hover:bg-(--dc-chip)"
             >
-              <span className="min-w-0 truncate">{o.label}</span>
+              <span className="flex min-w-0 items-center gap-2">
+                {o.emoji && (
+                  <span className="grid size-[22px] shrink-0 place-items-center text-xl leading-none [&_img]:size-full">
+                    <Emoji emoji={o.emoji} />
+                  </span>
+                )}
+                <span className="grid min-w-0">
+                  <span className="truncate">{o.label}</span>
+                  {o.description && (
+                    <span className="truncate text-sm font-normal text-(--dc-muted)">{o.description}</span>
+                  )}
+                </span>
+              </span>
               {values.includes(o.value) && <Check className="size-4 shrink-0 text-[#5865f2]" />}
             </button>
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+function Hidden({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState(false)
+  if (shown) return <div className="grid gap-2">{children}</div>
+  return (
+    <div className="relative">
+      <div aria-hidden className="pointer-events-none grid gap-2 blur-md select-none">
+        {children}
+      </div>
+      <button
+        type="button"
+        data-spoiler
+        onClick={() => setShown(true)}
+        className="absolute inset-0 grid cursor-pointer place-items-center"
+      >
+        <span className="rounded-full bg-black/60 px-3 py-1 text-[0.9375rem] font-semibold tracking-wide text-white">
+          SPOILER
+        </span>
+      </button>
     </div>
   )
 }
@@ -622,7 +716,7 @@ function Component({ c, field }: { c: DiscordComponent; field?: Field }): ReactN
           className={`dc-flat w-full overflow-hidden rounded-lg p-4 text-sm leading-5 ${PANEL} ${MAX}`}
           style={hex(c.accent_color) ? { boxShadow: `inset 4px 0 0 ${hex(c.accent_color)}` } : undefined}
         >
-          <div className={`grid gap-2 ${c.spoiler ? "blur-md" : ""}`}>{kids}</div>
+          {c.spoiler ? <Hidden>{kids}</Hidden> : <div className="grid gap-2">{kids}</div>}
         </div>
       )
     case 18:

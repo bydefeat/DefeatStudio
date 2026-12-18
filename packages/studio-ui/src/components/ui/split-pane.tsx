@@ -119,8 +119,7 @@ export function SplitPane({
       <div
         className={cx(
           "flex min-h-0 min-w-0 shrink-0 flex-col",
-          stacked ? "h-(--split)" : "w-(--split)",
-          secondClassName,
+          stacked ? "h-(--split)" : cx("w-(--split)", secondClassName),
         )}
       >
         {children[1]}
