@@ -161,3 +161,21 @@ test("modal fields are labelled", () => {
   const old = html.match(/<label for="([^"]+)"[^>]*>Old style/)?.[1]
   expect(html).toMatch(new RegExp(`<input id="${old}"[^>]*name="old"`))
 })
+
+test("simulated avatars fall back to Discord's default avatars", () => {
+  const html = render(
+    <MessagePreview
+      message={{
+        embeds: [
+          {
+            author: { name: "a", icon_url: "https://cdn.discordapp.com/avatars/118000000000000101/abc.png" },
+            thumbnail: { url: "https://cdn.discordapp.com/avatars/398925353025183745/abc.png" },
+          },
+        ],
+      }}
+    />,
+  )
+  expect(html).not.toContain("avatars/118000000000000101")
+  expect(html).toMatch(/embed\/avatars\/[0-5]\.png/)
+  expect(html).toContain("avatars/398925353025183745/abc.png")
+})

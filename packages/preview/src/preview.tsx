@@ -75,6 +75,12 @@ const WIDE = "max-w-[min(100%,600px)]"
 const Files = createContext<Attachment[]>([])
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$|^data:image\//i
 
+const SIM_IMAGE = /^https:\/\/cdn\.discordapp\.com\/(?:avatars|icons|guilds\/\d+\/users)\/(\d+)\//
+const stand = (url: string) => {
+  const id = SIM_IMAGE.exec(url)?.[1]
+  return id && fake(id) ? `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(id) >> 22n) % 6n)}.png` : url
+}
+
 function Img({
   media,
   spoiler,
@@ -94,7 +100,7 @@ function Img({
   const file = name ? files.find((f) => f.name === name) : undefined
   const img = (
     <img
-      src={asset(file?.url ?? media.url)}
+      src={asset(file?.url ?? stand(media.url))}
       alt={name ?? ""}
       width={media.width ?? file?.width}
       height={media.height ?? file?.height}
