@@ -9,7 +9,6 @@
 
 ### @bydefeat/defeat.studio
 
-- Saving writes a temporary file in `.defeat/tmp` and renames it over the old one, so the bot, the simulator and the file watcher never read a half-written file, and a crash while saving keeps the previous version. A `.defeat` folder that links outside the project is refused.
 - Flows: adding a template that is already in the project asks first, and its commands get free names (`!rank` becomes `!rank-2`) instead of answering twice. Duplicating a flow renames its command the same way.
 - Flows: two flows with the same command (prefix name or alias, slash command, context menu, component custom ID) are a problem on both trigger nodes.
 - Flows: fit view leaves a margin around the nodes, Escape closes the node picker, and the picker closes when you click elsewhere or switch flows.

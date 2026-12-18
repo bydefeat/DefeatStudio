@@ -123,7 +123,10 @@ const shot = async (page: Page, name: string) => {
 const until = async (fn: () => boolean | Promise<boolean>, ms = 8000) => {
   const end = Date.now() + ms
   while (Date.now() < end) {
-    if (await fn()) return true
+    const ok = await Promise.resolve()
+      .then(fn)
+      .catch(() => false)
+    if (ok) return true
     await new Promise((r) => setTimeout(r, 50))
   }
   return false

@@ -95,7 +95,10 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const until = async (fn: () => boolean | Promise<boolean>, ms = 5000) => {
   const end = Date.now() + ms
   while (Date.now() < end) {
-    if (await fn()) return true
+    const ok = await Promise.resolve()
+      .then(fn)
+      .catch(() => false)
+    if (ok) return true
     await pause(50)
   }
   return false
