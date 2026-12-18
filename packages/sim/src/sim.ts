@@ -87,6 +87,8 @@ export type SessionOptions = {
   applicationCommands?: { data: Record<string, unknown>; code?: string; type?: string; path?: string }[]
   extensions?: Extension[]
   trace?: unknown
+  allowUnsafe?: boolean
+  sandbox?: boolean
 }
 export type Session = {
   say(text: string, user?: string): Promise<Replies>
@@ -1149,6 +1151,7 @@ const session = async (o: SessionOptions): Promise<Session> => {
       errors: [],
       applicationCommands: slashDir,
       trace,
+      client: { allowUnsafe: o.allowUnsafe ?? true, sandbox: o.sandbox === true },
     })
     b.client.rest.globalLimit = Number.POSITIVE_INFINITY
     await b.start()

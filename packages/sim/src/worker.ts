@@ -46,7 +46,14 @@ const METHODS: Record<string, (p: any) => Promise<unknown>> = {
       warnings,
     }
   },
-  start: async ({ root, commands: given = [], applicationCommands: slash = [], extensions = [] }) => {
+  start: async ({
+    root,
+    commands: given = [],
+    applicationCommands: slash = [],
+    extensions = [],
+    allowUnsafe = true,
+    sandbox = false,
+  }) => {
     const warnings: string[] = []
     const commands = await expand(root, given, warnings)
     const applicationCommands = await expand(root, slash, warnings)
@@ -65,6 +72,8 @@ const METHODS: Record<string, (p: any) => Promise<unknown>> = {
       commands,
       applicationCommands,
       extensions: loaded,
+      allowUnsafe,
+      sandbox,
       trace: { sink: (data: unknown) => post({ event: "trace", data: plain(data) }) },
     })
     return { world: sim.world, commands: commands.length + applicationCommands.length, warnings }

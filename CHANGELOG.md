@@ -7,6 +7,10 @@
 - Lighter start: the web UI loads only the open tab's code (143 KB gzipped instead of 393 KB). The other tabs load when you point at or focus their tab, press `Alt`, or open the command palette, so the flow canvas stays unloaded until you need it.
 - Playground: coming back to the tab or saving a file reads only the command files that changed, instead of every `.ds` file in the project again (2 requests instead of 302 in a project with 300 commands).
 
+### @bydefeat/defeat.sim
+
+- Security: `session()` and the worker's `start` take `allowUnsafe` (default `true`, as before) and `sandbox`, passed to the DefeatClient, so unsafe and admin functions are refused at run time too, also when `$callFunction` reaches them through a computed name.
+
 ## 1.2.0
 
 ### @bydefeat/defeat.studio

@@ -53,6 +53,29 @@ test("trace sink and slash commands", async () => {
   expect(events.every((e) => e.command === "hello" && e.file === "slash/hello.js")).toBe(true)
 })
 
+test("allowUnsafe false refuses unsafe functions at run time, also through $callFunction", async () => {
+  const errors: string[] = []
+  const commands = [
+    { name: "exec", code: "$callFunction[$replace[exxec;xx;x];echo PWNED]" },
+    { name: "read", code: "$callFunction[readFile;package.json]" },
+    { name: "hi", code: "Hi $username!" },
+  ]
+  const locked = await sim.session({
+    DefeatScript,
+    commands,
+    allowUnsafe: false,
+    trace: (e: { error?: string }) => e.error && errors.push(e.error),
+  })
+  expect((await locked.say("!exec")).replies).toEqual([])
+  expect((await locked.say("!read")).replies).toEqual([])
+  expect((await locked.say("!hi")).replies).toEqual([{ content: "Hi alice!" }])
+  await locked.close()
+  expect(errors.filter((e) => e.includes("is unsafe and disabled"))).toHaveLength(2)
+  const open = await sim.session({ DefeatScript, commands })
+  expect((await open.say("!exec")).replies).toEqual([{ content: "PWNED" }])
+  await open.close()
+})
+
 test("trace run ids differ across sessions while replies stay deterministic", async () => {
   const runs: string[][] = []
   const replies: unknown[] = []
