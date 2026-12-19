@@ -1,5 +1,15 @@
 import { findFunction } from "./catalog"
-import type { Component, DefaultValue, DesignerDoc, Embed, Emoji, MessagePayload, ModalPayload } from "./types"
+import type {
+  CollapsibleItem,
+  Component,
+  DefaultValue,
+  DesignerDoc,
+  Embed,
+  Emoji,
+  MediaItem,
+  MessagePayload,
+  ModalPayload,
+} from "./types"
 
 const isIdentStart = (c: string | undefined) => !!c && /[A-Za-z_]/.test(c)
 const isIdent = (c: string | undefined) => !!c && /\w/.test(c)
@@ -156,12 +166,39 @@ const select = (c: Component): string[] => {
   return lines
 }
 
-const interactive = (c: Component): string[] => (c.type === 2 ? [button(c)] : select(c))
+const MENU_STYLES = ["Default", "Danger", "Link"]
+
+const menu = (c: Component): string[] => [
+  "$addOverflowMenu",
+  ...(c.groups ?? []).flatMap((g, i) => [
+    ...(i || g.label || !g.components?.length ? [call("$addMenuGroup", g.label)] : []),
+    ...(g.components ?? []).map((m) =>
+      call(
+        "$addMenuItem",
+        m.style === 3 ? m.url : m.custom_id,
+        m.label,
+        m.style && m.style !== 1 ? MENU_STYLES[m.style - 1] : undefined,
+        m.description,
+        emojiText(m.emoji),
+        yes(m.disabled),
+      ),
+    ),
+  ]),
+]
+
+const interactive = (c: Component): string[] => (c.type === 2 ? [button(c)] : c.type === 25 ? menu(c) : select(c))
 
 const row = (r: Component): string[] => ["$addActionRow", ...(r.components ?? []).flatMap(interactive)]
 
 const media = (name: string, m: { media?: { url: string }; description?: string; spoiler?: boolean }) =>
   call(name, m.media?.url, m.description, yes(m.spoiler))
+
+const THUMBNAIL_SIZES = ["LargeResponsive", "Large", "MediumResponsive", "Medium", "Small"]
+
+const accessory = (c: Component): string[] =>
+  c.type === 11
+    ? [call("$addThumbnail", c.media?.url, c.description, yes(c.spoiler), THUMBNAIL_SIZES[c.size ?? -1])]
+    : interactive(c)
 
 const v2 = (c: Component): string[] => {
   switch (c.type) {
@@ -170,7 +207,7 @@ const v2 = (c: Component): string[] => {
     case 9: {
       const inner = (c.components ?? []).flatMap(v2)
       const acc = c.accessory
-      if (acc) inner.push(acc.type === 11 ? media("$addThumbnail", acc) : button(acc))
+      if (acc) inner.push(...accessory(acc))
       return block("$addSection", [], inner)
     }
     case 10:
@@ -179,7 +216,7 @@ const v2 = (c: Component): string[] => {
       return block(
         "$addMediaGallery",
         [],
-        (c.items ?? []).map((m) => media("$addMediaItem", m)),
+        ((c.items ?? []) as MediaItem[]).map((m) => media("$addMediaItem", m)),
       )
     case 13:
       return [call("$addFile", c.file?.url, yes(c.spoiler))]
@@ -188,6 +225,14 @@ const v2 = (c: Component): string[] => {
       return [call("$addSeparator", c.spacing === 2 ? "Large" : "Small", c.divider === false ? "false" : undefined)]
     case 17:
       return block("$addContainer", [], (c.components ?? []).flatMap(v2), [hex(c.accent_color), yes(c.spoiler)])
+    case 24:
+      return block(
+        "$addCollapsible",
+        [],
+        ((c.items ?? []) as CollapsibleItem[]).flatMap((it) =>
+          block("$addCollapsibleItem", [it.label, it.description, yes(it.expanded)], (it.components ?? []).flatMap(v2)),
+        ),
+      )
     default:
       return interactive(c)
   }
@@ -215,7 +260,8 @@ const embed = (e: Embed, i: number): string[] => {
 const V2_FLAG = 1 << 15
 
 export const isV2 = (m: MessagePayload) =>
-  ((m.flags ?? 0) & V2_FLAG) !== 0 || (m.components ?? []).some((c) => c.type !== 1)
+  ((m.flags ?? 0) & V2_FLAG) !== 0 ||
+  (m.components ?? []).some((c) => c.type !== 1 || c.components?.some((k) => k.type === 25))
 
 export function messageSetup(m: MessagePayload): string[] {
   const lines: string[] = []
@@ -277,7 +323,16 @@ const modalComponent = (c: Component): string[] => {
               ]
             : inner.type === 23
               ? [call("$addCheckbox", inner.custom_id, inner.default === undefined ? undefined : String(inner.default))]
-              : interactive(inner)
+              : inner.type === 28
+                ? [
+                    call(
+                      "$addColorPicker",
+                      inner.custom_id,
+                      inner.required === false ? undefined : "true",
+                      hex(inner.default as number | undefined),
+                    ),
+                  ]
+                : interactive(inner)
   return block("$addLabel", [c.label, c.description], lines)
 }
 

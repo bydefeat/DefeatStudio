@@ -1,5 +1,5 @@
 import { isV2 } from "./message"
-import type { Component, DesignerDoc, Issue, MessagePayload, ModalPayload } from "./types"
+import type { CollapsibleItem, Component, DesignerDoc, Issue, MediaItem, MessagePayload, ModalPayload } from "./types"
 
 export const LIMITS = {
   content: 2000,
@@ -23,6 +23,12 @@ export const LIMITS = {
   v2Components: 40,
   sectionTexts: 3,
   galleryItems: 10,
+  collapsibleItems: 10,
+  collapsibleText: 100,
+  menuGroups: 8,
+  menuItems: 8,
+  menuDescription: 100,
+  menuUrl: 512,
   mediaDescription: 1024,
   modalTitle: 45,
   modalComponents: 5,
@@ -34,8 +40,9 @@ export const LIMITS = {
 
 const len = (s: string | undefined) => (s ? [...s].length : 0)
 const SELECTS = [3, 5, 6, 7, 8]
-const V2_TOP = [1, 9, 10, 12, 13, 14, 17]
-const CONTAINER_CHILDREN = [1, 9, 10, 12, 13, 14]
+const V2_TOP = [1, 9, 10, 12, 13, 14, 17, 24]
+const CONTAINER_CHILDREN = [1, 9, 10, 12, 13, 14, 24]
+const COLLAPSIBLE_CHILDREN = [1, 9, 10, 12, 13, 14]
 
 class Checker {
   issues: Issue[] = []
@@ -116,8 +123,42 @@ class Checker {
     kids.forEach((k, i) => {
       const at = `${path}.components[${i}]`
       if (k.type === 2) this.button(k, at)
+      else if (k.type === 25) this.menu(k, at)
       else if (SELECTS.includes(k.type)) this.select(k, at)
       else this.add(at, `Component type ${k.type} cannot go in an action row`)
+    })
+  }
+
+  menu(c: Component, path: string) {
+    const groups = c.groups ?? []
+    if (groups.length < 1 || groups.length > LIMITS.menuGroups)
+      this.add(`${path}.groups`, `An overflow menu needs 1 to ${LIMITS.menuGroups} groups`)
+    const total = groups.reduce((n, g) => n + (g.components?.length ?? 0), 0)
+    if (total < 1 || total > LIMITS.menuItems)
+      this.add(`${path}.groups`, `An overflow menu needs 1 to ${LIMITS.menuItems} items, it has ${total}`)
+    groups.forEach((g, i) => {
+      const at = `${path}.groups[${i}]`
+      this.max(`${at}.label`, "Group label", g.label, LIMITS.label)
+      ;(g.components ?? []).forEach((m, j) => {
+        const mat = `${at}.components[${j}]`
+        if (m.type !== 26) {
+          this.add(mat, `Component type ${m.type} cannot go in an overflow menu`)
+          return
+        }
+        const style = m.style ?? 1
+        if (style < 1 || style > 3) this.add(`${mat}.style`, "Menu item style must be 1 to 3")
+        this.required(`${mat}.label`, "Menu item label", m.label)
+        this.max(`${mat}.label`, "Menu item label", m.label, LIMITS.label)
+        this.max(`${mat}.description`, "Menu item description", m.description, LIMITS.menuDescription)
+        if (style === 3) {
+          this.required(`${mat}.url`, "Link menu item URL", m.url)
+          this.max(`${mat}.url`, "URL", m.url, LIMITS.menuUrl)
+          if (m.custom_id) this.add(`${mat}.custom_id`, "A link menu item cannot have a custom ID")
+        } else {
+          this.customId(mat, m.custom_id)
+          if (m.url) this.add(`${mat}.url`, "Only a link menu item can have a URL")
+        }
+      })
     })
   }
 
@@ -141,17 +182,21 @@ class Checker {
           text += this.v2(k, `${path}.components[${i}]`, [10])
         })
         const acc = c.accessory
-        if (!acc) this.add(`${path}.accessory`, "A section needs a thumbnail or a button")
-        else if (acc.type === 11) this.media(acc.media?.url, acc.description, `${path}.accessory`)
-        else if (acc.type === 2) this.button(acc, `${path}.accessory`)
-        else this.add(`${path}.accessory`, "Accessory must be a thumbnail or a button")
+        if (!acc) this.add(`${path}.accessory`, "A section needs a thumbnail, a button or an overflow menu")
+        else if (acc.type === 11) {
+          this.media(acc.media?.url, acc.description, `${path}.accessory`)
+          if (acc.size !== undefined && ![0, 1, 2, 3, 4].includes(acc.size))
+            this.add(`${path}.accessory.size`, "Thumbnail size must be 0 to 4")
+        } else if (acc.type === 2) this.button(acc, `${path}.accessory`)
+        else if (acc.type === 25) this.menu(acc, `${path}.accessory`)
+        else this.add(`${path}.accessory`, "Accessory must be a thumbnail, a button or an overflow menu")
         return text
       }
       case 10:
         this.required(`${path}.content`, "Text", c.content)
         return len(c.content)
       case 12: {
-        const items = c.items ?? []
+        const items = (c.items ?? []) as MediaItem[]
         if (items.length < 1 || items.length > LIMITS.galleryItems)
           this.add(`${path}.items`, `A media gallery needs 1 to ${LIMITS.galleryItems} items`)
         items.forEach((m, i) => {
@@ -175,6 +220,24 @@ class Checker {
         if (!c.components?.length) this.add(path, "Container is empty")
         return text
       }
+      case 24: {
+        const items = (c.items ?? []) as CollapsibleItem[]
+        if (items.length < 1 || items.length > LIMITS.collapsibleItems)
+          this.add(`${path}.items`, `A collapsible needs 1 to ${LIMITS.collapsibleItems} items`)
+        let text = 0
+        items.forEach((it, i) => {
+          const at = `${path}.items[${i}]`
+          this.required(`${at}.label`, "Item label", it.label)
+          this.max(`${at}.label`, "Item label", it.label, LIMITS.collapsibleText)
+          this.max(`${at}.description`, "Item description", it.description, LIMITS.collapsibleText)
+          const kids = it.components ?? []
+          if (!kids.length) this.add(at, "A collapsible item needs at least one component")
+          kids.forEach((k, j) => {
+            text += this.v2(k, `${at}.components[${j}]`, COLLAPSIBLE_CHILDREN)
+          })
+        })
+        return text
+      }
       default:
         return 0
     }
@@ -187,7 +250,7 @@ class Checker {
     if (isV2(m)) {
       if (content) this.add("content", "A Components V2 message cannot have content, use a text display")
       if (embeds.length) this.add("embeds", "A Components V2 message cannot have embeds, use a container")
-      const total = count(components)
+      const total = countComponents(components)
       if (total > LIMITS.v2Components)
         this.add("components", `${total} components, the limit is ${LIMITS.v2Components}`)
       let text = 0
@@ -277,13 +340,29 @@ class Checker {
           this.add(`${iat}.min_length`, "Minimum length is more than maximum length")
       } else if (SELECTS.includes(inner.type) || inner.type === 21 || inner.type === 22) this.select(inner, iat)
       else if (inner.type === 19 || inner.type === 23) this.customId(iat, inner.custom_id)
-      else this.add(iat, `Component type ${inner.type} cannot go in a label`)
+      else if (inner.type === 28) {
+        this.customId(iat, inner.custom_id)
+        const d = inner.default
+        if (d !== undefined && (typeof d !== "number" || !Number.isInteger(d) || d < 0 || d > 0xffffff))
+          this.add(`${iat}.default`, "Default color must be a whole number from 0 to 16777215")
+      } else this.add(iat, `Component type ${inner.type} cannot go in a label`)
     }
   }
 }
 
-const count = (list: Component[]): number =>
-  list.reduce((n, c) => n + 1 + count(c.components ?? []) + (c.accessory ? 1 : 0), 0)
+export const countComponents = (list: Component[]): number =>
+  list.reduce(
+    (n, c) =>
+      n +
+      1 +
+      countComponents(c.components ?? []) +
+      countComponents(c.accessory ? [c.accessory] : []) +
+      [...(c.type === 24 ? ((c.items ?? []) as CollapsibleItem[]) : []), ...(c.groups ?? [])].reduce(
+        (m, x) => m + countComponents(x.components ?? []),
+        0,
+      ),
+    0,
+  )
 
 export function validateMessage(doc: DesignerDoc): Issue[] {
   const c = new Checker()

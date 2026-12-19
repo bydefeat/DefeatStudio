@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, use } from "react"
+import { createContext, type ReactNode, type RefObject, use } from "react"
 import type { Handlers, ModalValues, Reply, World } from "./types"
 
 export const defaultLabels = {
@@ -37,7 +37,21 @@ export const emptyWorld: World = {
   emojis: [],
 }
 
-export type PreviewOptions = { world: World; labels: Labels; asset: (url: string) => string; timeZone?: string }
+export type ColorPickerProps = {
+  anchor: RefObject<HTMLElement | null>
+  value: number | null
+  onChange: (value: number | null) => void
+  onClose: () => void
+  required: boolean
+}
+
+export type PreviewOptions = {
+  world: World
+  labels: Labels
+  asset: (url: string) => string
+  timeZone?: string
+  colorPicker?: (props: ColorPickerProps) => ReactNode
+}
 
 const Options = createContext<PreviewOptions>({ world: emptyWorld, labels: defaultLabels, asset: (url) => url })
 

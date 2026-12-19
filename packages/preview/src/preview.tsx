@@ -2,10 +2,12 @@ import {
   Check,
   ChevronDown,
   Download,
+  Ellipsis,
   ExternalLink,
   Eye,
   FileText,
   Forward,
+  Pipette,
   Rocket,
   ShoppingBag,
   Sticker as StickerIcon,
@@ -40,6 +42,7 @@ import { Emoji, formatTime, inline, LINK, Markdown } from "./markdown"
 import type {
   Attachment,
   ChatExample,
+  CollapsibleItem,
   DiscordComponent,
   DiscordEmbed,
   Handlers,
@@ -78,6 +81,7 @@ export const PALETTE = [
   "[--dc-file:#f2f3f5] dark:[--dc-file:#232428]",
   "[--dc-file-border:#ebedef] dark:[--dc-file-border:#232428]",
   "[--dc-input:#ebebeb] dark:[--dc-input:#383a40]",
+  "[--dc-danger:#d22d39] dark:[--dc-danger:#f57d7f]",
 ].join(" ")
 const PANEL = "border border-(--dc-border) bg-(--dc-embed)"
 const MAX = "max-w-[min(100%,520px)]"
@@ -339,6 +343,7 @@ function Box({
   onClick,
   field,
   open,
+  popup = "listbox",
 }: {
   children: ReactNode
   muted?: boolean
@@ -346,6 +351,7 @@ function Box({
   onClick?: () => void
   field?: Field
   open?: boolean
+  popup?: "listbox" | "dialog"
 }) {
   const className = `dc-box flex w-full max-w-[min(100%,400px)] justify-between gap-2 rounded-lg text-base border border-(--dc-select-border) bg-(--dc-select) pr-2 pl-3 font-medium ${tall ? "min-h-20 py-2" : "h-10 items-center"} ${muted ? "text-(--dc-muted)" : "text-(--dc-header)"}`
   if (onClick)
@@ -354,7 +360,7 @@ function Box({
         type="button"
         id={field?.id}
         onClick={onClick}
-        aria-haspopup="listbox"
+        aria-haspopup={popup}
         aria-expanded={open}
         aria-labelledby={field && `${field.labelledBy} ${field.id}`}
         aria-describedby={field?.describedBy}
@@ -400,6 +406,55 @@ const selected = (c: DiscordComponent) => [
   ...(c.default_values ?? []).map((d) => d.id),
 ]
 
+function usePopup(open: boolean, close: () => void) {
+  const wrap = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const [side, setSide] = useState({ up: false, end: false })
+  const latest = useRef(close)
+  latest.current = close
+  useLayoutEffect(() => {
+    const box = wrap.current
+    const list = menu.current
+    if (!open || !box || !list) return setSide({ up: false, end: false })
+    const rect = box.getBoundingClientRect()
+    let top = 0
+    let bottom = innerHeight
+    let right = innerWidth
+    for (let p = box.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === "visible") continue
+      const r = p.getBoundingClientRect()
+      top = Math.max(top, r.top)
+      bottom = Math.min(bottom, r.bottom)
+      right = Math.min(right, r.right)
+    }
+    const below = bottom - rect.bottom
+    setSide({
+      up: below < list.offsetHeight + 8 && rect.top - top > below,
+      end: rect.left + list.offsetWidth > right && rect.right - list.offsetWidth >= 0,
+    })
+    requestAnimationFrame(() => list.scrollIntoView?.({ block: "nearest" }))
+  }, [open])
+  useEffect(() => {
+    if (!open) return
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Node && !wrap.current?.contains(e.target)) latest.current()
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      e.stopPropagation()
+      latest.current()
+    }
+    document.addEventListener("pointerdown", outside)
+    wrap.current?.addEventListener("keydown", key)
+    const el = wrap.current
+    return () => {
+      document.removeEventListener("pointerdown", outside)
+      el?.removeEventListener("keydown", key)
+    }
+  }, [open])
+  return { wrap, menu, ...side }
+}
+
 function Select({ c, field: label }: { c: DiscordComponent; field?: Field }) {
   const { world } = usePreview()
   const { onSelect, reply } = use(Act)
@@ -432,47 +487,7 @@ function Select({ c, field: label }: { c: DiscordComponent; field?: Field }) {
     if (open && multi) commit(values)
     setOpen(!open)
   }
-  const wrap = useRef<HTMLDivElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  const [up, setUp] = useState(false)
-  const close = useRef(toggle)
-  close.current = toggle
-  useLayoutEffect(() => {
-    const box = wrap.current
-    const list = menu.current
-    if (!open || !box || !list) return setUp(false)
-    const rect = box.getBoundingClientRect()
-    let top = 0
-    let bottom = innerHeight
-    for (let p = box.parentElement; p; p = p.parentElement) {
-      if (getComputedStyle(p).overflowY === "visible") continue
-      const r = p.getBoundingClientRect()
-      top = Math.max(top, r.top)
-      bottom = Math.min(bottom, r.bottom)
-    }
-    const below = bottom - rect.bottom
-    const flip = below < list.offsetHeight + 8 && rect.top - top > below
-    setUp(flip)
-    requestAnimationFrame(() => list.scrollIntoView?.({ block: "nearest" }))
-  }, [open])
-  useEffect(() => {
-    if (!open) return
-    const outside = (e: PointerEvent) => {
-      if (e.target instanceof Node && !wrap.current?.contains(e.target)) close.current()
-    }
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return
-      e.stopPropagation()
-      close.current()
-    }
-    document.addEventListener("pointerdown", outside)
-    wrap.current?.addEventListener("keydown", key)
-    const el = wrap.current
-    return () => {
-      document.removeEventListener("pointerdown", outside)
-      el?.removeEventListener("keydown", key)
-    }
-  }, [open])
+  const { wrap, menu, up } = usePopup(open, toggle)
   const live = !c.disabled && (field || (onSelect && reply))
   const box = (
     <Box muted={!values.length} onClick={live ? toggle : undefined} field={label} open={open}>
@@ -526,6 +541,176 @@ function Select({ c, field: label }: { c: DiscordComponent; field?: Field }) {
     </div>
   )
 }
+
+function MenuItem({ m, done }: { m: DiscordComponent; done: () => void }) {
+  const { onClick, reply } = use(Act)
+  const link = m.style === 3 && m.url
+  const className = `group flex w-full items-center gap-2 rounded-[4px] px-2 py-1.5 text-left text-sm leading-[1.125rem] font-medium ${m.style === 2 ? "text-(--dc-danger)" : "text-(--dc-header)"} ${m.disabled ? "cursor-not-allowed opacity-50" : `cursor-pointer ${m.style === 2 ? "hover:bg-(--dc-danger) hover:text-white" : "hover:bg-(--dc-chip)"}`}`
+  const body = (
+    <>
+      {m.emoji && (
+        <span className="grid size-[18px] shrink-0 place-items-center text-base leading-none [&_img]:size-full">
+          <Emoji emoji={m.emoji} />
+        </span>
+      )}
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate">{m.label}</span>
+        {m.description && (
+          <span
+            className={`truncate text-xs font-normal text-(--dc-muted) ${m.disabled || m.style !== 2 ? "" : "group-hover:text-white/80"}`}
+          >
+            {m.description}
+          </span>
+        )}
+      </span>
+      {link && <ExternalLink className="size-4 shrink-0" />}
+    </>
+  )
+  if (m.disabled)
+    return (
+      <button type="button" role="menuitem" disabled className={className}>
+        {body}
+      </button>
+    )
+  if (link)
+    return (
+      <a role="menuitem" href={link} target="_blank" rel="noreferrer" onClick={done} className={className}>
+        {body}
+      </a>
+    )
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        done()
+        if (onClick && reply) onClick(m, reply)
+      }}
+      className={className}
+    >
+      {body}
+    </button>
+  )
+}
+
+function Overflow({ c }: { c: DiscordComponent }) {
+  const [open, setOpen] = useState(false)
+  const { wrap, menu, up, end } = usePopup(open, () => setOpen(false))
+  const groups = (c.groups ?? []).filter((g) => g.components?.length)
+  return (
+    <div ref={wrap} className="relative">
+      <button
+        type="button"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border hover:brightness-110 ${BUTTON[2]}`}
+      >
+        <Ellipsis className="size-5" />
+      </button>
+      {open && (
+        <div
+          ref={menu}
+          role="menu"
+          data-side={up ? "top" : "bottom"}
+          className={`absolute z-10 ${up ? "bottom-full mb-1" : "top-full mt-1"} ${end ? "right-0" : "left-0"} grid w-max max-w-[min(320px,calc(100vw-32px))] min-w-[200px] rounded-lg border border-(--dc-border) bg-(--dc-embed) p-1.5 shadow-lg`}
+        >
+          {groups.map((g, i) => (
+            <div key={i} className={i ? "mt-1.5 border-t border-(--dc-divider) pt-1.5" : ""}>
+              {g.label && <div className="px-2 pt-1 pb-1.5 text-xs font-semibold text-(--dc-muted)">{g.label}</div>}
+              {g.components?.map((m, j) => (
+                <MenuItem key={j} m={m} done={() => setOpen(false)} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Fold({ item }: { item: CollapsibleItem }) {
+  const [open, setOpen] = useState(!!item.expanded)
+  const body = useId()
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={body}
+        onClick={() => setOpen(!open)}
+        className="group flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left"
+      >
+        <span className="grid min-w-0 flex-1">
+          <span className="font-semibold text-(--dc-header)">{item.label}</span>
+          {item.description && <span className="text-sm text-(--dc-muted)">{item.description}</span>}
+        </span>
+        <ChevronDown
+          className={`size-5 shrink-0 text-(--dc-muted) transition-transform group-hover:text-(--dc-header) ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <div id={body} className="grid gap-2 px-4 pb-4">
+          {item.components?.map((x, i) => (
+            <Component key={i} c={x} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const colorHex = (n: number) => `#${n.toString(16).padStart(6, "0").toUpperCase()}`
+const CHECKER = "repeating-conic-gradient(rgba(128,132,142,.35) 0 25%, transparent 0 50%) 0 0 / 8px 8px"
+
+function ColorInput({ c, field }: { c: DiscordComponent; field?: Field }) {
+  const form = use(Form)
+  const { colorPicker } = usePreview()
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
+  const id = form && c.custom_id
+  const fallback = typeof c.default === "number" ? c.default : null
+  const value = id ? ((form.values[id] as number | null | undefined) ?? null) : fallback
+  const color = value === null ? undefined : colorHex(value)
+  return (
+    <div ref={anchor} className="w-full">
+      <Box
+        muted={!color}
+        popup="dialog"
+        open={open}
+        field={field}
+        onClick={id && colorPicker ? () => setOpen(!open) : undefined}
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <span
+            className="size-6 shrink-0 rounded-md shadow-[inset_0_0_0_1px_rgba(0,0,0,.15)]"
+            style={{ background: color ?? CHECKER }}
+          />
+          <span className="truncate tabular-nums">{color ?? "No color"}</span>
+        </span>
+        <Pipette className="size-5 shrink-0 text-(--dc-header)" />
+      </Box>
+      {open &&
+        id &&
+        colorPicker?.({
+          anchor,
+          value,
+          onChange: (v) => form.set(id, v),
+          onClose: () => setOpen(false),
+          required: c.required !== false,
+        })}
+    </div>
+  )
+}
+
+const THUMBNAIL = [
+  "size-[85px] @max-[420px]:size-16",
+  "size-[85px]",
+  "size-16 @max-[420px]:size-12",
+  "size-16",
+  "size-12",
+]
 
 function Hidden({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState(false)
@@ -632,12 +817,13 @@ function Labelled({ c }: { c: DiscordComponent }) {
     )
   }
   const live = !!form && !!inner?.custom_id
+  const required = inner?.type === 28 ? inner.required !== false : inner?.required
   const field = live
     ? {
         id,
         labelledBy: `${id}-label`,
         describedBy: c.description ? `${id}-description` : undefined,
-        required: inner?.required,
+        required,
       }
     : undefined
   const Label = live && inner?.type === 4 ? "label" : "div"
@@ -650,7 +836,7 @@ function Labelled({ c }: { c: DiscordComponent }) {
           className="block font-semibold text-(--dc-header)"
         >
           {c.label}
-          {inner?.required && (
+          {required && (
             <span aria-hidden className="text-[#f23f43]">
               {" *"}
             </span>
@@ -686,7 +872,7 @@ function Component({ c, field }: { c: DiscordComponent; field?: Field }): ReactN
       return <TextInput c={c} field={field} />
     case 9:
       return (
-        <div className={`flex gap-3 ${c.accessory?.type === 2 ? "items-center" : ""}`}>
+        <div className={`flex gap-3 ${c.accessory?.type === 2 || c.accessory?.type === 25 ? "items-center" : ""}`}>
           <div className="grid min-w-0 flex-1 content-start gap-1">{kids}</div>
           {c.accessory && (
             <div className="flex max-w-[calc(50%-12px)] shrink-0">
@@ -698,9 +884,17 @@ function Component({ c, field }: { c: DiscordComponent; field?: Field }): ReactN
     case 10:
       return <Markdown text={c.content ?? ""} />
     case 11:
-      return c.media && <Img media={c.media} spoiler={c.spoiler} className="size-[85px] rounded-lg object-cover" />
+      return (
+        c.media && (
+          <Img
+            media={c.media}
+            spoiler={c.spoiler}
+            className={`${THUMBNAIL[c.size ?? 0] ?? THUMBNAIL[0]} rounded-lg object-cover`}
+          />
+        )
+      )
     case 12:
-      return <Gallery items={c.items ?? []} />
+      return <Gallery items={(c.items ?? []) as { media: Media }[]} />
     case 13:
       return c.file && <FileCard name={c.file.url.replace("attachment://", "")} url={c.file.url} />
     case 21:
@@ -748,7 +942,7 @@ function Component({ c, field }: { c: DiscordComponent; field?: Field }): ReactN
     case 17:
       return (
         <div
-          className={`dc-flat w-full overflow-hidden rounded-lg p-4 text-sm leading-5 ${PANEL} ${MAX}`}
+          className={`dc-flat w-full rounded-lg p-4 text-sm leading-5 ${c.spoiler ? "overflow-hidden" : ""} ${PANEL} ${MAX}`}
           style={hex(c.accent_color) ? { boxShadow: `inset 4px 0 0 ${hex(c.accent_color)}` } : undefined}
         >
           {c.spoiler ? <Hidden>{kids}</Hidden> : <div className="grid gap-2">{kids}</div>}
@@ -756,6 +950,18 @@ function Component({ c, field }: { c: DiscordComponent; field?: Field }): ReactN
       )
     case 18:
       return <Labelled c={c} />
+    case 24:
+      return (
+        <div className={`grid w-full divide-y divide-(--dc-border) rounded-lg ${PANEL} ${MAX}`}>
+          {((c.items ?? []) as CollapsibleItem[]).map((it, i) => (
+            <Fold key={`${i}${it.expanded ? "+" : ""}`} item={it} />
+          ))}
+        </div>
+      )
+    case 25:
+      return <Overflow c={c} />
+    case 28:
+      return <ColorInput c={c} field={field} />
     case 19:
       return (
         <div className="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-(--dc-border) bg-(--dc-select) text-sm text-(--dc-muted)">
@@ -907,7 +1113,9 @@ function Body({ reply: r }: { reply: Reply }) {
           ))}
           {r.poll && <Poll poll={r.poll} labels={labels} />}
           {r.components?.length ? (
-            <div className={`grid w-full ${r.components.some((c) => c.type !== 1) ? "gap-2" : "gap-1.5 py-0.5"}`}>
+            <div
+              className={`@container grid w-full ${r.components.some((c) => c.type !== 1) ? "gap-2" : "gap-1.5 py-0.5"}`}
+            >
               {r.components.map((c, i) => (
                 <Component key={i} c={c} />
               ))}
@@ -1023,6 +1231,7 @@ function initial(components: DiscordComponent[], out: ModalValues = {}) {
       if (c.type === 4) out[c.custom_id] = c.value ?? ""
       else if (c.type === 23) out[c.custom_id] = !!c.default
       else if ([3, 5, 6, 7, 8, 21, 22].includes(c.type)) out[c.custom_id] = selected(c)
+      else if (c.type === 28) out[c.custom_id] = typeof c.default === "number" ? c.default : null
     }
     initial([...(c.components ?? []), ...(c.component ? [c.component] : [])], out)
   }

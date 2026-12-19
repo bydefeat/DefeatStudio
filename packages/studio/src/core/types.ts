@@ -46,6 +46,18 @@ export interface MediaItem {
   spoiler?: boolean
 }
 
+export interface CollapsibleItem {
+  label: string
+  description?: string
+  expanded?: boolean
+  components: Component[]
+}
+
+export interface MenuGroup {
+  label?: string
+  components: Component[]
+}
+
 export interface Component {
   type: number
   id?: number
@@ -66,7 +78,7 @@ export interface Component {
   value?: string
   min_length?: number
   max_length?: number
-  default?: boolean
+  default?: boolean | number
   description?: string
   content?: string
   components?: Component[]
@@ -74,7 +86,9 @@ export interface Component {
   accessory?: Component
   media?: UnfurledMedia
   spoiler?: boolean
-  items?: MediaItem[]
+  items?: MediaItem[] | CollapsibleItem[]
+  groups?: MenuGroup[]
+  size?: number
   file?: UnfurledMedia
   divider?: boolean
   spacing?: number

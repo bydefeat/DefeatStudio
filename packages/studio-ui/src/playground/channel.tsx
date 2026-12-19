@@ -1,4 +1,5 @@
 import {
+  type ColorPickerProps,
   type DiscordComponent,
   Messages,
   type Modal,
@@ -10,8 +11,19 @@ import {
 } from "@bydefeat/defeat.preview"
 import { Braces, Copy, CornerDownLeft, Hash, RotateCcw, SendHorizontal, Zap } from "lucide-react"
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
-import { type MenuItem, Select, toast, useContextMenu } from "../components/ui"
+import { ColorPopover, type MenuItem, normalizeHex, Select, toast, useContextMenu } from "../components/ui"
 import { EventMenu } from "./events"
+
+const colorPicker = ({ anchor, value, onChange, onClose, required }: ColorPickerProps) => (
+  <ColorPopover
+    open
+    onClose={onClose}
+    anchor={anchor}
+    value={value === null ? undefined : normalizeHex(value.toString(16).padStart(6, "0"))}
+    onChange={(hex) => onChange(hex ? Number.parseInt(hex.slice(1), 16) : null)}
+    clearable={!required}
+  />
+)
 
 export type Turn =
   | {
@@ -101,7 +113,7 @@ function TurnView({ turn, world, actions }: { turn: Turn; world: World; actions:
         </div>
       )}
       {(turn.input !== undefined || turn.replies.length > 0) && (
-        <PreviewProvider world={{ ...world, author }}>
+        <PreviewProvider world={{ ...world, author }} colorPicker={colorPicker}>
           <Messages
             replies={turn.replies}
             input={turn.input}

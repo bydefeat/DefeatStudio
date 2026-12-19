@@ -12,6 +12,12 @@ export type DiscordEmbed = {
   image?: Media
   thumbnail?: Media
 }
+export type CollapsibleItem = {
+  label: string
+  description?: string
+  expanded?: boolean
+  components?: DiscordComponent[]
+}
 export type DiscordComponent = {
   type: number
   custom_id?: string
@@ -27,7 +33,7 @@ export type DiscordComponent = {
   placeholder?: string
   value?: string
   required?: boolean
-  default?: boolean
+  default?: boolean | number
   min_values?: number
   max_values?: number
   default_values?: { id: string; type: string }[]
@@ -35,7 +41,9 @@ export type DiscordComponent = {
   content?: string
   media?: Media
   file?: Media
-  items?: { media: Media; description?: string; spoiler?: boolean }[]
+  items?: { media: Media; description?: string; spoiler?: boolean }[] | CollapsibleItem[]
+  groups?: { label?: string; components?: DiscordComponent[] }[]
+  size?: number
   spoiler?: boolean
   divider?: boolean
   spacing?: number
@@ -70,7 +78,7 @@ export type Reply = {
 }
 export type MessagePayload = Reply & { attachments?: Attachment[] }
 export type ChatExample = { input: string; code?: string; output?: string; reply?: Reply[] }
-export type ModalValues = Record<string, string | string[] | boolean>
+export type ModalValues = Record<string, string | string[] | boolean | number | null>
 export type Handlers = {
   onClick?: (component: DiscordComponent, reply: Reply) => void
   onSelect?: (component: DiscordComponent, values: string[], reply: Reply) => void

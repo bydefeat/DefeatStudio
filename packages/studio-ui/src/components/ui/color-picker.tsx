@@ -1,5 +1,5 @@
 import { ChevronDown, X } from "lucide-react"
-import { type KeyboardEvent, type PointerEvent, useId, useRef, useState } from "react"
+import { type KeyboardEvent, type PointerEvent, type RefObject, useId, useRef, useState } from "react"
 import { Popover } from "./popover"
 import { clamp, cx, field, ring } from "./utils"
 
@@ -120,16 +120,43 @@ export function ColorPicker({
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
       </button>
-      <Popover
+      <ColorPopover
         open={open}
         onClose={() => setOpen(false)}
         anchor={trigger}
-        label={ariaLabel ?? "Color"}
-        className="w-60"
-      >
-        {open && <Panel value={hex} onChange={onChange} presets={presets} clearable={clearable} />}
-      </Popover>
+        label={ariaLabel}
+        value={hex}
+        onChange={onChange}
+        presets={presets}
+        clearable={clearable}
+      />
     </>
+  )
+}
+
+export function ColorPopover({
+  open,
+  onClose,
+  anchor,
+  label = "Color",
+  value,
+  onChange,
+  presets = DISCORD_COLORS,
+  clearable = true,
+}: {
+  open: boolean
+  onClose: () => void
+  anchor: RefObject<Element | null>
+  label?: string
+  value: string | undefined
+  onChange: (hex: string | undefined) => void
+  presets?: string[]
+  clearable?: boolean
+}) {
+  return (
+    <Popover open={open} onClose={onClose} anchor={anchor} label={label} className="w-60">
+      {open && <Panel value={value} onChange={onChange} presets={presets} clearable={clearable} />}
+    </Popover>
   )
 }
 
