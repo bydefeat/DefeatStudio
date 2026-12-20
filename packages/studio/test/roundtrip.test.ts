@@ -88,3 +88,82 @@ describe.skipIf(!worker || !existsSync(worker) || !GUIDES)("semantic round trip 
     { timeout: 600000 },
   )
 })
+
+describe.skipIf(!worker || !existsSync(worker))("new components round trip in the simulator", () => {
+  test("collapsibles, overflow menus, thumbnail sizes and color pickers come back unchanged", async () => {
+    const message = {
+      flags: 32768,
+      components: [
+        {
+          type: 24,
+          items: [
+            {
+              label: "Patch 1.2",
+              description: "Today",
+              expanded: true,
+              components: [
+                { type: 10, content: "a" },
+                { type: 1, components: [{ type: 2, style: 1, disabled: false, custom_id: "x", label: "X" }] },
+              ],
+            },
+            { label: "Patch 1.1", components: [{ type: 10, content: "b" }] },
+          ],
+        },
+        {
+          type: 9,
+          components: [{ type: 10, content: "s" }],
+          accessory: { type: 11, media: { url: "https://i.png" }, spoiler: false, size: 4 },
+        },
+        {
+          type: 9,
+          components: [{ type: 10, content: "t" }],
+          accessory: { type: 25, groups: [{ components: [{ type: 26, label: "Edit", style: 1, custom_id: "edit" }] }] },
+        },
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 1, disabled: false, custom_id: "mute", label: "Mute" },
+            {
+              type: 25,
+              groups: [
+                {
+                  label: "More",
+                  components: [
+                    { type: 26, label: "Kick", style: 1, custom_id: "kick" },
+                    { type: 26, label: "Ban", style: 2, custom_id: "ban", description: "Bans them", disabled: true },
+                  ],
+                },
+                { components: [{ type: 26, label: "History", style: 3, url: "https://x.y" }] },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    const modal = {
+      modal: {
+        custom_id: "form",
+        title: "Theme",
+        components: [
+          { type: 18, label: "Color", component: { type: 28, custom_id: "c", required: true, default: 0x5865f2 } },
+        ],
+      },
+    }
+    const child = fork(worker as string, [], { stdio: ["ignore", "ignore", "ignore", "ipc"] })
+    const call = connect(child)
+    try {
+      await call("start", {
+        root: process.cwd(),
+        commands: [
+          { name: "t", code: messageCode(docOf(message)) },
+          { type: "interactionCreate", name: "m", code: messageCode(docOf(modal)) },
+        ],
+      })
+      expect((await call("say", { text: "!t" })).replies.at(-1)).toEqual(message)
+      expect((await call("click", { target: "m" })).replies.at(-1)).toEqual(modal)
+      await call("stop")
+    } finally {
+      child.kill()
+    }
+  }, 60000)
+})

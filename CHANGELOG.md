@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0
+
+Discord's new components from December 17, 2026, with DefeatScript 1.8.0.
+
+### @bydefeat/defeat.studio
+
+- Designer: add **Collapsible** (Components V2, at the top level or in a container) with items that have a label, a description, "expanded at first" and their own text, sections, rows, galleries, files and separators; add an **Overflow menu** to an action row next to buttons or as a section accessory, with groups and up to 8 menu items (Default, Danger or Link style, description, emoji, disabled); add a **Color picker** to a modal label, with a default color and required; pick the **size** of a section thumbnail (large or medium, responsive or not, or small).
+- Generated code uses `$addCollapsible`, `$addCollapsibleItem`, `$addOverflowMenu`, `$addMenuGroup`, `$addMenuItem`, `$addColorPicker` and the size argument of `$addThumbnail`.
+- Checks: 1 to 10 collapsible items with a label and at least one component each, at most 8 overflow menu items across groups, link items need a URL and no custom ID, the color picker default is a color, thumbnail size 0 to 4. The 40 component count includes what is inside collapsibles and overflow menus, and the count in the Designer header now matches it.
+- Function catalog updated for DefeatScript 1.8.0: 1,508 functions. Needs `@bydefeat/defeatscript` 1.8.0 or later.
+
+### @bydefeat/defeat.preview 1.1.0
+
+- Renders collapsibles (items open and close on click, the first state from `expanded`), overflow menus (a "…" button opening a menu with group headers, descriptions, danger and link items, disabled items), color pickers in modals (the color, or "No color" when optional) and the five thumbnail sizes; responsive sizes shrink in narrow messages.
+- A click on a menu item calls `onClick` like a button. `PreviewProvider` takes `colorPicker` to open your own color picker from a modal color field; the chosen color is submitted as an integer, or `null`.
+
+### @bydefeat/defeat.sim 1.3.0
+
+- A click on a menu item of an overflow menu sends a component interaction with `component_type` 26 and the item's custom ID, so `$isMenuItem` is true. Components inside collapsibles and overflow menus can be clicked.
+- Submitting a modal sends a color picker's value as an integer (from a number, a `#rrggbb` string, the default color, or `null`). `submit()` takes values of any type.
+- Needs `@bydefeat/defeatscript` 1.8.0 or later.
+
 ## 1.2.2
 
 ### @bydefeat/defeat.studio

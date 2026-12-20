@@ -310,6 +310,72 @@ describe("messageCode", () => {
     expect(errorsOf(code)).toEqual([])
   })
 
+  test("collapsibles, overflow menus and thumbnail sizes", () => {
+    const code = messageCode(
+      msg({
+        flags: 32768,
+        components: [
+          {
+            type: 24,
+            items: [
+              { label: "Patch 1.2", description: "Today", expanded: true, components: [{ type: 10, content: "a" }] },
+              { label: "Patch 1.1", components: [{ type: 10, content: "b" }] },
+            ],
+          },
+          {
+            type: 9,
+            components: [{ type: 10, content: "s" }],
+            accessory: { type: 11, media: { url: "https://i.png" }, size: 4 },
+          },
+          {
+            type: 9,
+            components: [{ type: 10, content: "t" }],
+            accessory: { type: 25, groups: [{ components: [{ type: 26, label: "Edit", custom_id: "edit" }] }] },
+          },
+          {
+            type: 1,
+            components: [
+              { type: 2, style: 1, label: "Mute", custom_id: "mute" },
+              {
+                type: 25,
+                groups: [
+                  {
+                    label: "More",
+                    components: [
+                      { type: 26, label: "Kick", custom_id: "kick" },
+                      { type: 26, style: 2, label: "Ban", custom_id: "ban", description: "Bans them" },
+                    ],
+                  },
+                  { components: [{ type: 26, style: 3, label: "History", url: "https://x.y" }] },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    )
+    expect(code).toContain("$addCollapsible[")
+    expect(code).toContain("$addCollapsibleItem[Patch 1.2;Today;true;")
+    expect(code).toContain("$addThumbnail[https://i.png;;;Small]")
+    expect(code).toContain("$addOverflowMenu")
+    expect(code).toContain("$addMenuGroup[More]")
+    expect(code).toContain("$addMenuItem[ban;Ban;Danger;Bans them]")
+    expect(code).toContain("$addMenuItem[https://x.y;History;Link]")
+    expect(errorsOf(code)).toEqual([])
+  })
+
+  test("color picker", () => {
+    const code = messageCode(
+      modal({
+        custom_id: "m",
+        title: "M",
+        components: [{ type: 18, label: "Color", component: { type: 28, custom_id: "c", default: 0x5865f2 } }],
+      }),
+    )
+    expect(code).toContain("$addColorPicker[c;true;#5865f2]")
+    expect(errorsOf(code)).toEqual([])
+  })
+
   test.skipIf(!GUIDES)("every message payload in the docs guides compiles", () => {
     let n = 0
     for (const ex of guideExamples()) {

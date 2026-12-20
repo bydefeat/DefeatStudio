@@ -254,3 +254,35 @@ test("the minecraft management protocol: functions and notifications", async () 
     "1.21.11",
   )
 }, 30_000)
+
+test("overflow menu clicks and color picker submits", async () => {
+  const s = await sim.session({
+    DefeatScript,
+    commands: [
+      {
+        name: "mod",
+        code: "$addTextDisplay[Pick]$addActionRow$addButton[open;Open;Primary]$addOverflowMenu$addMenuGroup[More]$addMenuItem[kick;Kick;Danger]",
+      },
+      { type: "interactionCreate", name: "kick", code: "$isMenuItem $isButton kicked" },
+      {
+        type: "interactionCreate",
+        name: "open",
+        code: "$modal[form;Theme]$addLabel[Color;;$addColorPicker[c;true;#5865F2]]$showModal",
+      },
+      { type: "interactionCreate", name: "form", code: "got $input[c]" },
+    ],
+  })
+  try {
+    const sent = await s.say("!mod")
+    const row = sent.replies[0]?.components?.[1]
+    expect(row?.components?.[1]).toMatchObject({ type: 25, groups: [{ label: "More" }] })
+    expect((await s.click("kick")).replies.at(-1)?.content).toBe("true false kicked")
+    const opened = await s.click("open")
+    expect(opened.replies.at(-1)?.modal?.components?.[0]?.component).toMatchObject({ type: 28, default: 0x5865f2 })
+    expect((await s.submit({ c: 0x00ff7f }, "form")).replies.at(-1)?.content).toBe("got #00ff7f")
+    await s.click("open")
+    expect((await s.submit({}, "form")).replies.at(-1)?.content).toBe("got #5865f2")
+  } finally {
+    await s.close()
+  }
+}, 30000)

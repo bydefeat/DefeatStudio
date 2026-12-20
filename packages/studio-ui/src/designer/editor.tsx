@@ -1,5 +1,6 @@
 import {
   type Component,
+  countComponents,
   type DesignerDoc,
   type Issue,
   isV2,
@@ -34,7 +35,18 @@ import {
   useState,
 } from "react"
 import { confirm, cx, hasLayers, IconButton, isEditable, Popover, Segmented, SplitPane, Switch } from "../components/ui"
-import { AddMenu, Block, ComponentList, EmbedEditor, embedSummary, List, MODAL_INPUTS, reveal, V2_TOP } from "./blocks"
+import {
+  AddMenu,
+  Block,
+  ComponentList,
+  EmbedEditor,
+  embedSummary,
+  List,
+  MODAL_INPUTS,
+  reveal,
+  V2_TOP,
+  V2Context,
+} from "./blocks"
 import { IdContext, IssueStore, IssuesContext, TextField } from "./fields"
 import { createHistory, type DocHistory, record, step } from "./history"
 import { create, EPHEMERAL, hexColor, label, lostInV2, nextId, put, SILENT, toClassic, toV2 } from "./model"
@@ -145,10 +157,17 @@ const embedChars = (m: MessagePayload) =>
       (e.fields ?? []).reduce((k, f) => k + length(f.name) + length(f.value), 0),
     0,
   )
-const countComponents = (list: Component[]): number =>
-  list.reduce((n, c) => n + 1 + countComponents(c.components ?? []) + (c.accessory ? 1 : 0), 0)
 const textChars = (list: Component[]): number =>
-  list.reduce((n, c) => n + (c.type === 10 ? length(c.content) : 0) + textChars(c.components ?? []), 0)
+  list.reduce(
+    (n, c) =>
+      n +
+      (c.type === 10 ? length(c.content) : 0) +
+      textChars(c.components ?? []) +
+      (c.type === 24
+        ? ((c.items ?? []) as { components?: Component[] }[]).reduce((m, i) => m + textChars(i.components ?? []), 0)
+        : 0),
+    0,
+  )
 
 function MessageBody({ m, set, issues }: { m: MessagePayload; set: (m: MessagePayload) => void; issues: Issue[] }) {
   const v2 = isV2(m)
@@ -173,7 +192,9 @@ function MessageBody({ m, set, issues }: { m: MessagePayload; set: (m: MessagePa
         <Errors issues={issues} path="components" />
         <Errors issues={issues} path="content" />
         <Errors issues={issues} path="embeds" />
-        <ComponentList items={components} onChange={(v) => set({ ...m, components: v })} path="components" />
+        <V2Context value>
+          <ComponentList items={components} onChange={(v) => set({ ...m, components: v })} path="components" />
+        </V2Context>
         {!components.length && <Empty icon={LayoutGrid} text="Add a container, section or text to start." />}
       </Section>
     )

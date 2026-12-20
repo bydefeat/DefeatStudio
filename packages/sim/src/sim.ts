@@ -94,7 +94,7 @@ export type Session = {
   say(text: string, user?: string): Promise<Replies>
   click(target: string, user?: string): Promise<Replies>
   pick(customId: string, values: string[], user?: string): Promise<Replies>
-  submit(values: Record<string, string>, customId?: string, user?: string): Promise<Replies>
+  submit(values: Record<string, unknown>, customId?: string, user?: string): Promise<Replies>
   slash(input: string, user?: string): Promise<Replies>
   event(name: string, data?: Record<string, unknown>): Promise<Replies>
   reset(): Promise<Replies>
@@ -394,7 +394,8 @@ const walk = (list: any[] = []): any[] =>
   list.flatMap((c) => [
     c,
     ...walk(c.components),
-    ...(c.accessory ? [c.accessory] : []),
+    ...walk(c.accessory ? [c.accessory] : []),
+    ...[...(c.groups ?? []), ...(c.type === 24 ? (c.items ?? []) : [])].flatMap((x: any) => walk(x.components)),
     ...(c.component ? [c.component] : []),
   ])
 const sentBy = (match: (c: any) => boolean) => {
@@ -511,12 +512,12 @@ const interactionOf = (input: string, code: string, o: Who = {}) => {
     const label = clicked[1] as string
     const found = sentBy(
       (c) =>
-        c.type === 2 &&
+        (c.type === 2 || c.type === 26) &&
         ((slug(c.label ?? "") === slug(label) && (slug(label) !== "" || c.label === label)) ||
           c.custom_id === label ||
           c.emoji?.name === label),
     )
-    return component(2, slug(label), undefined, found)
+    return component(found?.component.type ?? 2, slug(label), undefined, found)
   }
   const picks = input.match(/picks (.+?)(?: in (?:a|the) (\w+)? ?menu)?\)/)
   if (picks) {
@@ -578,20 +579,28 @@ const interactionOf = (input: string, code: string, o: Who = {}) => {
   if (/submits/.test(input)) {
     const modal = ctx.cur?.replies.findLast((r) => r.modal)?.modal
     const value = (id: string) => (o.values?.[id] as string | undefined) ?? `Example ${id}`
+    const color = (c: { custom_id: string; default?: number }) => {
+      const v = o.values?.[c.custom_id]
+      if (v === null || typeof v === "number") return v
+      if (typeof v === "string" && /^#?[0-9a-f]{6}$/i.test(v)) return Number.parseInt(v.replace("#", ""), 16)
+      return c.default ?? 0x5865f2
+    }
     const fields = modal
       ? walk(modal.components)
           .filter((c) => c.custom_id && c.type !== 1)
           .map((c) =>
             c.type === 4
               ? { type: 1, components: [{ type: 4, custom_id: c.custom_id, value: value(c.custom_id) }] }
-              : {
-                  type: 18,
-                  component: {
-                    type: c.type,
-                    custom_id: c.custom_id,
-                    values: [o.values?.[c.custom_id] ?? c.options?.[0]?.value].flat().filter((x) => x !== undefined),
+              : c.type === 28
+                ? { type: 18, component: { type: 28, custom_id: c.custom_id, value: color(c) } }
+                : {
+                    type: 18,
+                    component: {
+                      type: c.type,
+                      custom_id: c.custom_id,
+                      values: [o.values?.[c.custom_id] ?? c.options?.[0]?.value].flat().filter((x) => x !== undefined),
+                    },
                   },
-                },
           )
       : ([...new Set([...code.matchAll(/\$input\[([\w-]+)/g)].map((x) => x[1] as string))] as string[]).map((id) => ({
           type: 1,

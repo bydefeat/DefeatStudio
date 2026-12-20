@@ -179,3 +179,54 @@ test("simulated avatars fall back to Discord's default avatars", () => {
   expect(html).toMatch(/embed\/avatars\/[0-5]\.png/)
   expect(html).toContain("avatars/398925353025183745/abc.png")
 })
+
+test("collapsibles, overflow menus, thumbnail sizes and color pickers", () => {
+  const html = render(
+    <MessagePreview
+      message={{
+        flags: 32768,
+        components: [
+          {
+            type: 24,
+            items: [
+              {
+                label: "Patch 1.2",
+                description: "Today",
+                expanded: true,
+                components: [{ type: 10, content: "Open part" }],
+              },
+              { label: "Patch 1.1", components: [{ type: 10, content: "Closed part" }] },
+            ],
+          },
+          {
+            type: 9,
+            components: [{ type: 10, content: "s" }],
+            accessory: { type: 11, media: { url: "https://i.png" }, size: 4 },
+          },
+          {
+            type: 1,
+            components: [{ type: 25, groups: [{ components: [{ type: 26, label: "Kick", custom_id: "kick" }] }] }],
+          },
+        ],
+      }}
+    />,
+  )
+  expect(html).toContain("Patch 1.2")
+  expect(html).toContain("Today")
+  expect(html).toContain("Open part")
+  expect(html).not.toContain("Closed part")
+  expect(html).toMatch(/aria-expanded="false"[^>]*>.*Patch 1.1/)
+  expect(html).toMatch(/class="size-12 rounded-lg/)
+  expect(html).toContain('aria-label="More"')
+  expect(html).not.toContain("Kick")
+  const modal = render(
+    <ModalPreview
+      modal={{
+        title: "Theme",
+        components: [{ type: 18, label: "Color", component: { type: 28, custom_id: "c", default: 0x5865f2 } }],
+      }}
+      onSubmitModal={() => {}}
+    />,
+  )
+  expect(modal).toContain("#5865F2")
+})

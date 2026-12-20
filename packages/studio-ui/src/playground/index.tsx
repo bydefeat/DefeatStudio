@@ -413,7 +413,7 @@ export function Playground() {
       submit: (m: Modal, values: ModalValues) => {
         void run({
           turn: { input: `(submits ${m.title})` },
-          call: (u) => api.sim.submit(values as Record<string, string>, m.custom_id, u),
+          call: (u) => api.sim.submit(values, m.custom_id, u),
         })
       },
       fire: (event: string, data?: unknown) => {

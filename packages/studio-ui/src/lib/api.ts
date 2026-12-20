@@ -88,7 +88,7 @@ export const api = {
     click: (target: string, user?: string) => call<SimReplies>("POST", "/api/sim/click", { target, user }),
     pick: (customId: string, values: string[], user?: string) =>
       call<SimReplies>("POST", "/api/sim/pick", { customId, values, user }),
-    submit: (values: Record<string, string>, customId?: string, user?: string) =>
+    submit: (values: Record<string, unknown>, customId?: string, user?: string) =>
       call<SimReplies>("POST", "/api/sim/submit", { values, customId, user }),
     slash: (input: string, user?: string) => call<SimReplies>("POST", "/api/sim/slash", { input, user }),
     event: (name: string, data?: unknown) => call<SimReplies>("POST", "/api/sim/event", { name, data }),

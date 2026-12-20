@@ -168,4 +168,75 @@ describe("validateMessage", () => {
     const six = Array.from({ length: 6 }, (_, i) => ({ type: 10, content: `${i}` }))
     expect(paths(modal({ custom_id: "m", title: "t", components: six }))).toEqual(["components"])
   })
+  test("collapsibles, overflow menus, color pickers and thumbnail sizes", () => {
+    const item = (n: number) => ({ type: 26, label: `a${n}`, custom_id: `a${n}` })
+    expect(
+      paths(
+        msg({
+          flags: 32768,
+          components: [
+            { type: 24, items: [{ label: "", components: [] }] },
+            {
+              type: 24,
+              items: Array.from({ length: 11 }, (_, i) => ({
+                label: `i${i}`,
+                components: [{ type: 10, content: "x" }],
+              })),
+            },
+            {
+              type: 1,
+              components: [{ type: 25, groups: [{ components: Array.from({ length: 9 }, (_, i) => item(i)) }] }],
+            },
+            {
+              type: 1,
+              components: [
+                {
+                  type: 25,
+                  groups: [{ components: [{ type: 26, style: 3, label: "L", custom_id: "x", url: "https://a" }] }],
+                },
+              ],
+            },
+            {
+              type: 9,
+              components: [{ type: 10, content: "s" }],
+              accessory: { type: 11, media: { url: "https://i" }, size: 7 },
+            },
+          ],
+        }),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "components[0].items[0].label",
+        "components[0].items[0]",
+        "components[1].items",
+        "components[2].components[0].groups",
+        "components[3].components[0].groups[0].components[0].custom_id",
+        "components[4].accessory.size",
+      ]),
+    )
+    expect(
+      paths(
+        modal({
+          custom_id: "m",
+          title: "M",
+          components: [{ type: 18, label: "C", component: { type: 28, custom_id: "c", default: 0x1000000 } }],
+        }),
+      ),
+    ).toEqual(["components[0].component.default"])
+    expect(
+      validateMessage(
+        msg({
+          flags: 32768,
+          components: [
+            { type: 24, items: [{ label: "A", components: [{ type: 1, components: [btn("a")] }] }] },
+            {
+              type: 9,
+              components: [{ type: 10, content: "s" }],
+              accessory: { type: 25, groups: [{ components: [item(1)] }] },
+            },
+          ],
+        }),
+      ),
+    ).toEqual([])
+  })
 })

@@ -4,6 +4,7 @@ import {
   type Embed,
   type Emoji,
   findFunction,
+  type MediaItem,
   type MessagePayload,
 } from "@bydefeat/defeat.studio/core"
 import type { FileInfo } from "../lib/api"
@@ -119,6 +120,14 @@ export const create = (type: number, id: (base: string) => string): Component =>
       }
     case 23:
       return { type: 23, custom_id: id("checkbox") }
+    case 24:
+      return { type: 24, items: [{ label: "Item 1", components: [text("Text")] }] }
+    case 25:
+      return { type: 25, groups: [{ components: [create(26, id)] }] }
+    case 26:
+      return { type: 26, style: 1, label: "Action", custom_id: id("action") }
+    case 28:
+      return { type: 28, custom_id: id("color") }
     default:
       return { type }
   }
@@ -127,7 +136,13 @@ export const create = (type: number, id: (base: string) => string): Component =>
 export const label = (inner: Component, name = "Label"): Component => ({ type: 18, label: name, component: inner })
 
 const texts = (c: Component): string[] =>
-  c.type === 10 ? [c.content ?? ""] : c.type === 9 || c.type === 17 ? (c.components ?? []).flatMap(texts) : []
+  c.type === 10
+    ? [c.content ?? ""]
+    : c.type === 9 || c.type === 17
+      ? (c.components ?? []).flatMap(texts)
+      : c.type === 24
+        ? ((c.items ?? []) as { components?: Component[] }[]).flatMap((i) => (i.components ?? []).flatMap(texts))
+        : []
 
 export function toV2(m: MessagePayload): MessagePayload {
   const out: Component[] = []
@@ -172,7 +187,7 @@ export function toClassic(m: MessagePayload): MessagePayload {
       const kids = c.components ?? []
       rows.push(...kids.filter((k) => k.type === 1))
       const thumb = kids.find((k) => k.type === 9 && k.accessory?.type === 11)?.accessory?.media?.url
-      const image = kids.find((k) => k.type === 12)?.items?.[0]?.media.url
+      const image = (kids.find((k) => k.type === 12)?.items as MediaItem[] | undefined)?.[0]?.media.url
       const description = kids.flatMap(texts).join("\n").slice(0, 4096)
       embeds.push(
         clean({

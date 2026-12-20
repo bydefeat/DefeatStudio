@@ -1,4 +1,12 @@
-import type { Component, Embed, EmbedField, SelectOption } from "@bydefeat/defeat.studio/core"
+import type {
+  CollapsibleItem,
+  Component,
+  Embed,
+  EmbedField,
+  MediaItem,
+  MenuGroup,
+  SelectOption,
+} from "@bydefeat/defeat.studio/core"
 import { LIMITS } from "@bydefeat/defeat.studio/core"
 import {
   AppWindow,
@@ -11,6 +19,7 @@ import {
   CircleDot,
   Columns2,
   CopyPlus,
+  Ellipsis,
   FileText,
   GripVertical,
   Hash,
@@ -18,8 +27,11 @@ import {
   Images,
   LayoutPanelLeft,
   ListChecks,
+  ListCollapse,
   ListTodo,
   type LucideIcon,
+  MousePointerClick,
+  Palette,
   Plus,
   RectangleHorizontal,
   Rows3,
@@ -34,7 +46,7 @@ import {
   Upload,
   UserRound,
 } from "lucide-react"
-import { memo, type ReactNode, use, useEffect, useId, useRef, useState } from "react"
+import { createContext, memo, type ReactNode, use, useEffect, useId, useRef, useState } from "react"
 import { Button, cx, DropdownMenu, Field, Segmented, Select, useContextMenu } from "../components/ui"
 import { Check, ColorField, DateField, IdContext, NumberField, TextField, useErrors, useNested } from "./fields"
 import { create, emojiText, hexColor, move, parseEmoji, put } from "./model"
@@ -60,12 +72,19 @@ export const META: Record<number, { icon: LucideIcon; name: string }> = {
   21: { icon: CircleDot, name: "Radio group" },
   22: { icon: ListTodo, name: "Checkbox group" },
   23: { icon: SquareCheck, name: "Checkbox" },
+  24: { icon: ListCollapse, name: "Collapsible" },
+  25: { icon: Ellipsis, name: "Overflow menu" },
+  26: { icon: MousePointerClick, name: "Menu item" },
+  28: { icon: Palette, name: "Color picker" },
 }
 
+export const V2Context = createContext(false)
+
 const SELECTS = [3, 5, 6, 7, 8]
-export const V2_TOP = [17, 9, 10, 12, 13, 14, 1]
-const CONTAINER = [9, 10, 12, 13, 14, 1]
-export const MODAL_INPUTS = [4, 3, 5, 6, 7, 8, 19, 21, 22, 23]
+export const V2_TOP = [17, 9, 10, 12, 13, 14, 1, 24]
+const CONTAINER = [9, 10, 12, 13, 14, 1, 24]
+const COLLAPSIBLE = [10, 9, 12, 13, 14, 1]
+export const MODAL_INPUTS = [4, 3, 5, 6, 7, 8, 19, 21, 22, 23, 28]
 
 let dragging: { list: string; index: number } | null = null
 
@@ -932,7 +951,12 @@ const summary = (c: Component): string | undefined => {
     case 9:
       return firstLine(c.components?.[0]?.content)
     case 12:
+    case 24:
       return `${c.items?.length ?? 0} item${c.items?.length === 1 ? "" : "s"}`
+    case 25: {
+      const n = (c.groups ?? []).reduce((t, g) => t + (g.components?.length ?? 0), 0)
+      return `${n} action${n === 1 ? "" : "s"}`
+    }
     case 13:
       return c.file?.url?.replace("attachment://", "")
     case 14:
@@ -948,6 +972,7 @@ const summary = (c: Component): string | undefined => {
 
 function RowEditor({ c, set, path }: { c: Component; set: (c: Component) => void; path: string }) {
   const id = use(IdContext)
+  const v2 = use(V2Context)
   const kids = c.components ?? []
   const hasSelect = kids.some((k) => SELECTS.includes(k.type))
   return (
@@ -957,7 +982,10 @@ function RowEditor({ c, set, path }: { c: Component; set: (c: Component) => void
         label="Add to row"
         className="justify-self-start"
         disabled={hasSelect || kids.length >= LIMITS.rowButtons}
-        types={[2, ...SELECTS].map((t) => ({ key: t, disabled: t !== 2 && kids.length > 0 }))}
+        types={[2, ...(v2 ? [25] : []), ...SELECTS].map((t) => ({
+          key: t,
+          disabled: t !== 2 && t !== 25 && kids.length > 0,
+        }))}
         onAdd={(t) => set({ ...c, components: [...kids, create(t, id)] })}
       />
     </>
@@ -1000,6 +1028,7 @@ function SectionEditor({ c, set, path }: { c: Component; set: (c: Component) => 
   const id = use(IdContext)
   const texts = c.components ?? []
   const acc = c.accessory
+  const sizeErrors = useErrors(`${path}.accessory.size`)
   return (
     <>
       <Group title={`Texts ${texts.length}/${LIMITS.sectionTexts}`}>
@@ -1016,12 +1045,13 @@ function SectionEditor({ c, set, path }: { c: Component; set: (c: Component) => 
         <div data-path={`${path}.accessory`} className="grid grid-cols-1 gap-2.5">
           <Segmented
             label="Accessory kind"
-            value={acc?.type === 2 ? "button" : "thumbnail"}
+            value={acc?.type === 2 ? "button" : acc?.type === 25 ? "menu" : "thumbnail"}
             options={[
               { value: "thumbnail", label: "Thumbnail", icon: Image },
               { value: "button", label: "Button", icon: RectangleHorizontal },
+              { value: "menu", label: "Overflow menu", icon: Ellipsis },
             ]}
-            onChange={(v) => set({ ...c, accessory: create(v === "button" ? 2 : 11, id) })}
+            onChange={(v) => set({ ...c, accessory: create(v === "button" ? 2 : v === "menu" ? 25 : 11, id) })}
             className="justify-self-start"
           />
           {useErrors(`${path}.accessory`).map((e) => (
@@ -1031,8 +1061,20 @@ function SectionEditor({ c, set, path }: { c: Component; set: (c: Component) => 
           ))}
           {acc?.type === 2 ? (
             <ButtonEditor c={acc} set={(v) => set({ ...c, accessory: v })} path={`${path}.accessory`} />
+          ) : acc?.type === 25 ? (
+            <MenuEditor c={acc} set={(v) => set({ ...c, accessory: v })} path={`${path}.accessory`} />
           ) : acc ? (
-            <MediaEditor c={acc} set={(v) => set({ ...c, accessory: { ...acc, ...v } })} path={`${path}.accessory`} />
+            <>
+              <MediaEditor c={acc} set={(v) => set({ ...c, accessory: { ...acc, ...v } })} path={`${path}.accessory`} />
+              <Field label="Size" path={`${path}.accessory.size`} errors={sizeErrors}>
+                <Select
+                  aria-label="Thumbnail size"
+                  value={acc.size ?? 0}
+                  onChange={(v) => set({ ...c, accessory: put(acc, "size", v || undefined) })}
+                  options={THUMBNAIL_SIZES.map((name, value) => ({ value, label: name }))}
+                />
+              </Field>
+            </>
           ) : null}
         </div>
       </Group>
@@ -1040,8 +1082,217 @@ function SectionEditor({ c, set, path }: { c: Component; set: (c: Component) => 
   )
 }
 
+const THUMBNAIL_SIZES = ["Large, responsive", "Large", "Medium, responsive", "Medium", "Small"]
+
+const MENU_STYLES = [
+  { value: 1, label: "Default", color: "#6d6f78" },
+  { value: 2, label: "Danger", color: "#da373c" },
+  { value: 3, label: "Link", color: "#6d6f78" },
+]
+
+function MenuItemEditor({ c, set, path }: { c: Component; set: (c: Component) => void; path: string }) {
+  const id = use(IdContext)
+  const style = c.style ?? 1
+  const setStyle = (s: number) => {
+    const next: Component = { ...c, style: s }
+    if (s === 3) {
+      delete next.custom_id
+      next.url = c.url ?? "https://"
+    } else {
+      delete next.url
+      next.custom_id = c.custom_id ?? id("action")
+    }
+    set(next)
+  }
+  return (
+    <Grid>
+      <Field label="Style" path={`${path}.style`} errors={useErrors(`${path}.style`)} className="wide">
+        <Segmented
+          label="Menu item style"
+          value={style}
+          onChange={setStyle}
+          className="justify-self-start"
+          options={MENU_STYLES.map((s) => ({
+            value: s.value,
+            label: (
+              <>
+                <span className="size-2 rounded-full" style={{ background: s.color }} />
+                {s.label}
+              </>
+            ),
+          }))}
+        />
+      </Field>
+      <TextField
+        label="Label"
+        value={c.label}
+        onChange={(v) => set({ ...c, label: v })}
+        path={`${path}.label`}
+        limit={LIMITS.label}
+      />
+      <TextField
+        label="Emoji"
+        vars={false}
+        placeholder="🔨 or <:name:id>"
+        value={emojiText(c.emoji)}
+        onChange={(v) => set(put(c, "emoji", parseEmoji(v)))}
+        path={`${path}.emoji`}
+      />
+      <TextField
+        className="wide"
+        label="Description"
+        value={c.description}
+        onChange={(v) => set(put(c, "description", v))}
+        path={`${path}.description`}
+        limit={LIMITS.menuDescription}
+      />
+      {style === 3 ? (
+        <TextField
+          className="wide"
+          label="URL"
+          value={c.url}
+          onChange={(v) => set({ ...c, url: v })}
+          path={`${path}.url`}
+          limit={LIMITS.menuUrl}
+        />
+      ) : (
+        <TextField
+          className="wide"
+          label="Custom ID"
+          vars={false}
+          value={c.custom_id}
+          onChange={(v) => set({ ...c, custom_id: v })}
+          path={`${path}.custom_id`}
+          limit={LIMITS.customId}
+        />
+      )}
+      <Check label="Disabled" checked={c.disabled} onChange={(v) => set(put(c, "disabled", v || undefined))} />
+    </Grid>
+  )
+}
+
+function MenuEditor({ c, set, path }: { c: Component; set: (c: Component) => void; path: string }) {
+  const id = use(IdContext)
+  const groups = c.groups ?? []
+  const total = groups.reduce((n, g) => n + (g.components?.length ?? 0), 0)
+  const full = total >= LIMITS.menuItems
+  return (
+    <Group title={`Actions ${total}/${LIMITS.menuItems}`}>
+      <List
+        items={groups}
+        path={`${path}.groups`}
+        max={LIMITS.menuGroups}
+        duplicate={!full}
+        onChange={(v) => set({ ...c, groups: v })}
+        render={(g: MenuGroup, setGroup, at, controls) => {
+          const kids = g.components ?? []
+          return (
+            <Block icon={Rows3} title="Group" summary={g.label} path={at} controls={controls}>
+              <TextField
+                label="Header"
+                value={g.label}
+                onChange={(v) => setGroup(put(g, "label", v))}
+                path={`${at}.label`}
+                limit={LIMITS.label}
+              />
+              <List
+                items={kids}
+                path={`${at}.components`}
+                duplicate={!full}
+                onChange={(v) => setGroup({ ...g, components: v })}
+                render={(m: Component, setItem, mat, mcontrols) => (
+                  <Block icon={MousePointerClick} title="Menu item" summary={m.label} path={mat} controls={mcontrols}>
+                    <MenuItemEditor c={m} set={setItem} path={mat} />
+                  </Block>
+                )}
+              />
+              <AddMenu
+                label="Add action"
+                className="justify-self-start"
+                disabled={full}
+                types={[{ key: 26 }]}
+                onAdd={() => setGroup({ ...g, components: [...kids, create(26, id)] })}
+              />
+            </Block>
+          )
+        }}
+      />
+      <AddMenu
+        label="Add group"
+        className="justify-self-start"
+        disabled={full || groups.length >= LIMITS.menuGroups}
+        types={[{ key: 0 }]}
+        onAdd={() => set({ ...c, groups: [...groups, { components: [create(26, id)] }] })}
+      />
+    </Group>
+  )
+}
+
+function CollapsibleEditor({ c, set, path }: { c: Component; set: (c: Component) => void; path: string }) {
+  const id = use(IdContext)
+  const items = (c.items ?? []) as CollapsibleItem[]
+  return (
+    <>
+      <List
+        items={items}
+        path={`${path}.items`}
+        max={LIMITS.collapsibleItems}
+        onChange={(v) => set({ ...c, items: v })}
+        render={(it: CollapsibleItem, setItem, at, controls) => {
+          const kids = it.components ?? []
+          return (
+            <Block icon={ChevronsUpDown} title="Item" summary={it.label} path={at} controls={controls}>
+              <Grid>
+                <TextField
+                  label="Label"
+                  value={it.label}
+                  onChange={(v) => setItem({ ...it, label: v })}
+                  path={`${at}.label`}
+                  limit={LIMITS.collapsibleText}
+                />
+                <TextField
+                  label="Description"
+                  value={it.description}
+                  onChange={(v) => setItem(put(it, "description", v))}
+                  path={`${at}.description`}
+                  limit={LIMITS.collapsibleText}
+                />
+                <Check
+                  label="Expanded at first"
+                  checked={it.expanded}
+                  onChange={(v) => setItem(put(it, "expanded", v || undefined))}
+                />
+              </Grid>
+              <ComponentList
+                items={kids}
+                onChange={(v) => setItem({ ...it, components: v })}
+                path={`${at}.components`}
+              />
+              <AddMenu
+                label="Add to item"
+                className="justify-self-start"
+                types={COLLAPSIBLE.map((t) => ({ key: t }))}
+                onAdd={(t) => setItem({ ...it, components: [...kids, create(t, id)] })}
+              />
+            </Block>
+          )
+        }}
+      />
+      <AddMenu
+        label="Add item"
+        className="justify-self-start"
+        disabled={items.length >= LIMITS.collapsibleItems}
+        types={[{ key: 0 }]}
+        onAdd={() =>
+          set({ ...c, items: [...items, { label: `Item ${items.length + 1}`, components: [create(10, id)] }] })
+        }
+      />
+    </>
+  )
+}
+
 function GalleryEditor({ c, set, path }: { c: Component; set: (c: Component) => void; path: string }) {
-  const items = c.items ?? []
+  const items = (c.items ?? []) as MediaItem[]
   return (
     <>
       <List
@@ -1049,7 +1300,7 @@ function GalleryEditor({ c, set, path }: { c: Component; set: (c: Component) => 
         path={`${path}.items`}
         max={LIMITS.galleryItems}
         onChange={(v) => set({ ...c, items: v })}
-        render={(item, setItem, at, controls) => (
+        render={(item: MediaItem, setItem, at, controls) => (
           <Block icon={Image} title="Item" summary={item.description ?? item.media?.url} path={at} controls={controls}>
             <MediaEditor c={item} set={(v) => setItem({ ...item, ...v, media: v.media ?? item.media })} path={at} />
           </Block>
@@ -1161,9 +1412,22 @@ function ModalInputEditor({ c, set, path }: { c: Component; set: (c: Component) 
         {customId}
         <Check
           label="Checked by default"
-          checked={c.default}
+          checked={c.default === true}
           onChange={(v) => set(put(c, "default", v || undefined))}
         />
+      </Grid>
+    )
+  if (c.type === 28)
+    return (
+      <Grid>
+        {customId}
+        <ColorField
+          label="Default color"
+          value={typeof c.default === "number" ? c.default : undefined}
+          onChange={(v) => set(put(c, "default", v))}
+          path={`${path}.default`}
+        />
+        {required}
       </Grid>
     )
   const range = (
@@ -1297,6 +1561,10 @@ function ComponentBody({ c, set, path }: { c: Component; set: (c: Component) => 
       )
     case 12:
       return <GalleryEditor c={c} set={set} path={path} />
+    case 24:
+      return <CollapsibleEditor c={c} set={set} path={path} />
+    case 25:
+      return <MenuEditor c={c} set={set} path={path} />
     case 13:
       return (
         <Grid>
