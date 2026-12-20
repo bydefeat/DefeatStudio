@@ -359,6 +359,126 @@ const run = async (base: string, url: string, root: string, page: Page, api: Api
     await shot(page, "designer-modal")
   })
 
+  const temp = async (name: string, doc: unknown, fn: () => Promise<void>) => {
+    writeFileSync(join(root, `messages/${name}.message.json`), `${JSON.stringify(doc, null, 2)}\n`)
+    try {
+      await open(name)
+      await fn()
+    } finally {
+      await page.keyboard.press("Escape")
+      unlinkSync(join(root, `messages/${name}.message.json`))
+    }
+  }
+  const avatar = (n: number, size?: number) => ({
+    type: 11,
+    media: { url: `https://cdn.discordapp.com/embed/avatars/${n}.png` },
+    ...(size ? { size } : {}),
+  })
+  const sized = (label: string, n: number, size?: number) => ({
+    type: 9,
+    components: [{ type: 10, content: label }],
+    accessory: avatar(n, size),
+  })
+  const news = {
+    version: 1,
+    kind: "message",
+    name: "news",
+    message: {
+      flags: 32768,
+      components: [
+        { type: 10, content: "## Update notes" },
+        {
+          type: 24,
+          items: [
+            {
+              label: "Patch 1.2",
+              description: "Released today",
+              expanded: true,
+              components: [{ type: 10, content: "- Faster loading\n- New shop items" }],
+            },
+            { label: "Patch 1.1", description: "Last week", components: [{ type: 10, content: "- Bug fixes" }] },
+          ],
+        },
+        sized("**Large**, shrinks when the message is narrow", 1),
+        sized("**Medium**", 2, 3),
+        sized("**Small**", 3, 4),
+      ],
+    },
+  }
+  const moderation = {
+    version: 1,
+    kind: "message",
+    name: "moderation",
+    message: {
+      flags: 32768,
+      components: [
+        { type: 10, content: "**dana** broke rule 3. Choose an action." },
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 1, label: "Mute", custom_id: "mute" },
+            { type: 2, style: 2, label: "Warn", custom_id: "warn" },
+            {
+              type: 25,
+              groups: [
+                {
+                  label: "More actions",
+                  components: [
+                    { type: 26, label: "Kick", custom_id: "kick", description: "Removes them from the server" },
+                    { type: 26, style: 2, label: "Ban", custom_id: "ban", emoji: { name: "🔨" } },
+                  ],
+                },
+                { components: [{ type: 26, style: 3, label: "View history", url: "https://example.com" }] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  }
+  const palette = {
+    version: 1,
+    kind: "modal",
+    name: "theme",
+    modal: {
+      custom_id: "theme_modal",
+      title: "Your theme",
+      components: [
+        {
+          type: 18,
+          label: "Profile color",
+          description: "Shown on your card",
+          component: { type: 28, custom_id: "color", default: 0x5865f2 },
+        },
+        { type: 18, label: "Accent", component: { type: 28, custom_id: "accent", required: false } },
+      ],
+    },
+  }
+
+  await step(page, "designer-collapsible", async () => {
+    await temp("news", news, async () => {
+      await shot(page, "designer-collapsible")
+    })
+  })
+
+  await step(page, "designer-overflow", async () => {
+    await temp("moderation", moderation, async () => {
+      await preview.getByRole("button", { name: "More" }).click()
+      const menu = preview.getByRole("menu")
+      await menu.waitFor()
+      const a = await preview.boundingBox()
+      const b = await menu.boundingBox()
+      if (!a || !b) throw new Error("no box")
+      await shot(page, "designer-overflow", [{ x: a.x, y: a.y, width: a.width, height: b.y + b.height + 24 - a.y }], 0)
+    })
+  })
+
+  await step(page, "designer-color-picker", async () => {
+    await temp("theme", palette, async () => {
+      await shot(page, "designer-color-picker")
+    })
+  })
+
   await step(page, "designer-templates", async () => {
     await open("welcome")
     await messages.getByRole("button", { name: "Templates" }).click()
